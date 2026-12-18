@@ -30,12 +30,12 @@ jobs:
         run: swift test
       - name: Build iOS simulator
         run: >-
-          xcodebuild build -scheme Typography
+          xcodebuild build -scheme Swift-Typography
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
       - name: Build visionOS simulator
         run: >-
-          xcodebuild build -scheme Typography
+          xcodebuild build -scheme Swift-Typography
           -destination 'generic/platform=visionOS Simulator'
           CODE_SIGNING_ALLOWED=NO
 
