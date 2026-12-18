@@ -14,7 +14,7 @@ let package = Package(
         .library(name: "Typography", targets: ["Typography"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", from: "0.1.0"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "1dc67d4ab2b5c36c6b358936e11adf3c2c2fbb26"),
     ],
     targets: [
         .target(name: "Typography", dependencies: [.product(name: "Fonts", package: "Swift-Fonts")]),
