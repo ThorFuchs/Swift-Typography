@@ -2,9 +2,11 @@
 // CT-T01E: deterministic exact static face selection against an injected provider
 // result. Swift-Fonts owns selectors, aliases, family IDs, admission state and face
 // descriptors (CT-F01, Swift-Fonts#8). This file owns only the engine-side
-// resolution mechanics and typed outcomes. It holds no catalogue, no alias table and
-// no production lookup adapter: those arrive with an exact Fonts provider revision.
+// resolution mechanics and typed outcomes. It holds no catalogue and no alias table;
+// `FontCatalogFaceProvider` adapts the Swift-Fonts `FontCatalog` to this seam.
 import Foundation
+// `FontResourceKind` is the Swift-Fonts type: an ordinary text request never resolves to another kind.
+import Fonts
 
 /// Explicitly tagged lookup key. A string is never classified by punctuation,
 /// display name or file name: `ornaments.classic` passed as `.familyID` stays a
@@ -22,11 +24,6 @@ extension FontReference {
     var faceQuery: FaceQuery { .familyID(family) }
     /// Legacy references cannot express oblique; `italic` means a real italic face.
     var requestedSlope: RequestedFontSlope { italic ? .italic : .upright }
-}
-
-/// What a family is for. An ordinary text request never resolves to another kind.
-enum FontResourceKind: String, Hashable, Sendable {
-    case text, math, emoji, unicodeOrnament, puaOrnament
 }
 
 /// Recognized-but-unusable states. Neither carries a face or a file path.

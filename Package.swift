@@ -27,7 +27,7 @@ let package = Package(
         .library(name: "Typography", targets: ["Typography"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "d7ea8b18820b9f7ec47a8f9b4ada144568e5847a"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "a250d5a3ac8749da60680ef167155cb43a2bf650"), // CT-F01 provider API draft (Swift-Fonts#9); integration branch only
         // Match Swift Math Engine 1.0.1 for candidate integration; Swift Crypto only links on Linux.
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.2.0"),
     ],
