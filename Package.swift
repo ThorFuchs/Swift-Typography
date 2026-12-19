@@ -28,8 +28,9 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "d7ea8b18820b9f7ec47a8f9b4ada144568e5847a"),
-        // Match Swift Math Engine 1.0.1 for candidate integration; Swift Crypto only links on Linux.
-        .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.2.0"),
+        // Same major as Swift Math Engine 1.0.1; a range so consumers on later 5.x minors still resolve.
+        // Swift Crypto only links on Linux.
+        .package(url: "https://github.com/apple/swift-crypto.git", "5.2.0"..<"6.0.0"),
     ],
     targets: [
         // Package-internal staged extraction; no public product until cross-repo qualification.
