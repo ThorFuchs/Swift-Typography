@@ -7,6 +7,19 @@ import PackageDescription
 // the vendored font files from Swift-Fonts and holds no fonts itself.
 //
 //   Swift-Fonts → Swift-Typography → Swift-DesignTokens → Swift-DiagramKit → engines → Swift-Diagrams
+// Native Linux shims are isolated from the portable core and Apple builds.
+var typographyDependencies: [Target.Dependency] = [
+    "TypographyOpenTypeCore", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts")
+]
+var backendTargets: [Target] = []
+#if os(Linux)
+typographyDependencies += ["CHarfBuzz", "CFreeType"]
+backendTargets += [
+    .systemLibrary(name: "CHarfBuzz", pkgConfig: "harfbuzz", providers: [.apt(["libharfbuzz-dev"])]),
+    .systemLibrary(name: "CFreeType", pkgConfig: "freetype2", providers: [.apt(["libfreetype-dev"])])
+]
+#endif
+
 let package = Package(
     name: "Swift-Typography",
     platforms: [.macOS(.v15), .iOS(.v18), .visionOS(.v2)],
@@ -14,14 +27,17 @@ let package = Package(
         .library(name: "Typography", targets: ["Typography"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "1dc67d4ab2b5c36c6b358936e11adf3c2c2fbb26"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "d7ea8b18820b9f7ec47a8f9b4ada144568e5847a"),
+        // Match Swift Math Engine 1.0.1 for candidate integration; Swift Crypto only links on Linux.
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.2.0"),
     ],
     targets: [
         // Package-internal staged extraction; no public product until cross-repo qualification.
         .target(name: "TypographyOpenTypeCore"),
-        .target(name: "Typography", dependencies: ["TypographyOpenTypeCore", .product(name: "Fonts", package: "Swift-Fonts")]),
+        .target(name: "TypographyDigest", dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]),
+        .target(name: "Typography", dependencies: typographyDependencies),
         .testTarget(name: "TypographyOpenTypeCoreTests", dependencies: ["TypographyOpenTypeCore"]),
-        .testTarget(name: "TypographyTests", dependencies: ["Typography"]),
-    ],
+        .testTarget(name: "TypographyTests", dependencies: ["Typography", .product(name: "Fonts", package: "Swift-Fonts")]),
+    ] + backendTargets,
     swiftLanguageModes: [.v6]
 )

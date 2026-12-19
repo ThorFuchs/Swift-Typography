@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+// CT-T01C: extracted byte-bound CoreText shaping pattern from
+// Swift-Math-Engine@47fdc46db1fa1d6e52382c0d00e4e15fa4801d01,
+// Sources/SwiftMathAppleFonts/OpenTypeStyledTextShaper.swift and OpenTypeNativeFace.swift.
+// All native handles remain within this synchronous call; no name-based registration.
+#if canImport(CoreText) && canImport(CoreGraphics)
+import Foundation
+import CoreText
+import CoreGraphics
+
+extension StaticTextShaper {
+    static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
+                              script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
+        let expected = face.identity
+        guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
+              graphics.postScriptName as String? == expected.postScriptName,
+              graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount,
+              let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
+            throw StaticTextError.invalidIdentity
+        }
+        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        guard CTFontCopyPostScriptName(font) as String == expected.postScriptName,
+              Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
+              CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity,
+              (CTFontCopyVariation(font).map { CFDictionaryGetCount($0) } ?? 0) == 0 else {
+            throw StaticTextError.substitutedFace
+        }
+        // Verify actual outline, mapping, metrics and layout table bytes against
+        // the hash-bound face, not only its potentially colliding PS name.
+        let outlineTags = face.raw.sfnt.outlineFormat == "CFF" ? ["CFF "] : ["glyf", "loca"]
+        for tag in outlineTags + ["cmap", "hmtx", "GSUB", "GPOS", "GDEF"] {
+            guard let entry = face.raw.sfnt.tables.first(where: { $0.tag == tag }) else {
+                if outlineTags.contains(tag) || tag == "cmap" || tag == "hmtx" { throw StaticTextError.invalidIdentity }
+                continue
+            }
+            if entry.length == 0 { throw StaticTextError.invalidIdentity }
+            let nativeTag = tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+            guard let table = CTFontCopyTable(font, CTFontTableTag(nativeTag), CTFontTableOptions(rawValue: 0)),
+                  (table as Data) == (try Data(face.raw.sfnt.table(tag))) else {
+                throw StaticTextError.substitutedFace
+            }
+        }
+        let attributed = NSAttributedString(string: text, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTLanguageAttributeName as String): script.language
+        ])
+        let line = CTLineCreateWithAttributedString(attributed)
+        let runs = CTLineGetGlyphRuns(line) as NSArray
+        var result: [RawPositionedTextGlyph] = []
+        for item in runs {
+            guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
+            let run = item as! CTRun
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            guard let raw = attrs[kCTFontAttributeName], CFGetTypeID(raw as CFTypeRef) == CTFontGetTypeID() else {
+                throw StaticTextError.substitutedFace
+            }
+            let actual = raw as! CTFont
+            guard CFEqual(actual, font), CTFontGetSize(actual) == size,
+                  !CTRunGetStatus(run).contains(.rightToLeft) else { throw StaticTextError.substitutedFace }
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0, count <= 1024 - result.count else { throw StaticTextError.invalidShapedRun }
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            var advances = [CGSize](repeating: .zero, count: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+            CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+            CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+            for i in 0..<count {
+                result.append(.init(id: glyphs[i], cluster: indices[i], x: Double(positions[i].x),
+                    y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
+            }
+        }
+        return (result, CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+}
+#endif
