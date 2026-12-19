@@ -17,7 +17,10 @@ let package = Package(
         .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "1dc67d4ab2b5c36c6b358936e11adf3c2c2fbb26"),
     ],
     targets: [
-        .target(name: "Typography", dependencies: [.product(name: "Fonts", package: "Swift-Fonts")]),
+        // Package-internal staged extraction; no public product until cross-repo qualification.
+        .target(name: "TypographyOpenTypeCore"),
+        .target(name: "Typography", dependencies: ["TypographyOpenTypeCore", .product(name: "Fonts", package: "Swift-Fonts")]),
+        .testTarget(name: "TypographyOpenTypeCoreTests", dependencies: ["TypographyOpenTypeCore"]),
         .testTarget(name: "TypographyTests", dependencies: ["Typography"]),
     ],
     swiftLanguageModes: [.v6]
