@@ -10,6 +10,8 @@ their own and live in
 [Swift-Typography-Graphics](https://github.com/ThorFuchs/Swift-Typography-Graphics),
 which depends on this package.
 
+The [Typography Gallery scaffold](Examples/SwiftTypographyGallery/README.md) is a separate example package for browsing the working catalogue and selecting specimen profiles.
+
 ## Place in the dependency graph
 
 ```
