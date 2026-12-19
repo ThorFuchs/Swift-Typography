@@ -2,7 +2,7 @@
 
 Issue [#12](https://github.com/ThorFuchs/Swift-Typography/issues/12), parent [#5](https://github.com/ThorFuchs/Swift-Typography/issues/5), coordination [Swift-Fonts#7](https://github.com/ThorFuchs/Swift-Fonts/issues/7), provider contract [Swift-Fonts#8](https://github.com/ThorFuchs/Swift-Fonts/issues/8). Stacked on CT-T01D (#9, `work/ct-t01d-glyph-outlines-svg` at `94bf17f362ba1028df25516fda35f60582a109a2`), which already contains A–C.
 
-**Route used: test provider.** Swift-Fonts has not published a provider lookup API or a pinned provider revision yet. This slice therefore delivers the engine-side selection logic, a test-only provider backed by the real runtime bytes of the pinned Fonts package (`d7ea8b18820b9f7ec47a8f9b4ada144568e5847a`), and a proposed public interface. The production lookup adapter is deferred until an exact provider revision exists. No second catalogue, no alias table and no guessed production descriptors in `Sources/`.
+**Route used: real Fonts provider API.** The CT-F01 provider API ([Swift-Fonts#9](https://github.com/ThorFuchs/Swift-Fonts/pull/9)) is merged on Swift-Fonts main. `Package.swift` pins main `3c2d246cff87caad35979d9c962cec0496116b85` by revision (no Fonts release tag yet). Against the earlier draft pin `a250d5a3` only the projection data changed (catalogue commit `1716bcda` → `1596d6f5`, nine families catalogue-only → source-only); the Swift API and the eleven runtime face descriptors are identical. `FontCatalogFaceProvider` (`Sources/Typography/FontCatalogFaceProvider.swift`) adapts `FontCatalog.bundled()` (projection schema 1, catalogue `R1-VENDOR-R0` at `1596d6f5`) to the selection seam and replaces the earlier test provider. Typography holds no catalogue, alias table or descriptors of its own; `FontResourceKind` is the Fonts type.
 
 ## What selection does
 
@@ -29,22 +29,21 @@ Issue [#12](https://github.com/ThorFuchs/Swift-Typography/issues/12), parent [#5
 
 The selected face goes through the existing CT-T01C shaping (`SelectedStaticFace.shape`) and CT-T01D contour extraction unchanged.
 
-## Test provider and fixture faces
+## Provider adapter and real faces
 
-`Tests/TypographyTests/StaticFaceSelectionTests.swift` holds the only fixture inventory. Values were read from the actual bytes at Fonts `d7ea8b18`; the first three equal the [verified identities](https://github.com/ThorFuchs/Swift-Fonts/issues/8#issuecomment-7870183295).
+The adapter maps `FontCatalogLookup` one to one: `.unknown` → `unknown`, `.catalogOnly` / `.sourceOnly` → `unavailable` (no faces, no path), `.runtime` → family with byte-derived descriptors (`faceID`, `path`, `sha256`, `faceIndex`, PostScript name, weight, style, unitsPerEm, glyph count, axis tags). The canonical selector is reported only when the query went through the selector namespace (canonical or alias). Bytes are read from `FontCatalog.url(of:)` for the exact descriptor the catalogue lists for that face ID and path; any other face/path pair is refused. Hash and identity are then checked by `VerifiedStaticFace`, so a mismatch surfaces as `invalidFaceBytes`, not as an opaque provider error.
 
-| Face ID (test) | Path | SHA-256 | PS | UPEM | Glyphs | Weight/slope |
+Faces exercised from the real projection (assertions in `Tests/TypographyTests/StaticFaceSelectionTests.swift`, cross-checked with the [independent CT-T01C values](https://github.com/ThorFuchs/Swift-Fonts/issues/8#issuecomment-7870183295)):
+
+| Face ID | Path | SHA-256 | PS | UPEM | Glyphs | Weight/style |
 |---|---|---|---|---:|---:|---|
 | `source-sans-3/regular` | SourceSans3/SourceSans3-Regular.otf | `08df2664…3ab6` | SourceSans3-Regular | 1000 | 2478 | 400 upright |
 | `source-sans-3/italic` | SourceSans3/SourceSans3-It.otf | `430b9f0e…1462` | SourceSans3-It | 1000 | 1998 | 400 italic |
 | `cascadia-mono/regular` | CascadiaMono/CascadiaMono-Regular.otf | `7498d917…67d1` | CascadiaMono-Regular | 2048 | 4319 | 400 upright |
-| `source-sans-3/medium` | SourceSans3/SourceSans3-Medium.otf | `02607dc3…3db6` | SourceSans3-Medium | 1000 | 2478 | 500 upright |
-| `source-sans-3/semibold-italic` | SourceSans3/SourceSans3-SemiboldIt.otf | `81204ed2…b8b7` | SourceSans3-SemiboldIt | 1000 | 1998 | 600 italic |
-| `ornaments.classic/regular` | Ornaments/fonts/OrnamentsClassic-Regular.ttf | `fc11655c…986d` | OrnamentsClassic-Regular | 1000 | 64 | 400 upright, Unicode ornament |
 
-Medium and Semibold Italic are included only so that the missing Medium Italic sits between real neighbours. `sans.source → source-sans-3` and `mono.default → cascadia-mono` are test stubs mirroring the [R0 agreement](https://github.com/ThorFuchs/Swift-Fonts/issues/7#issuecomment-7869850364); `sans.plex → ibm-plex-sans` (source-only) and `test.catalog-only` are state stubs without descriptors or paths. Face IDs in the form `family/style` are a test convention, not a proposal Fonts must adopt.
+All 7 Source Sans 3 faces and the Cascadia Mono face also pass the engine's own byte verification. Projection rows used for negative cases: `sans.plex` / `ibm-plex-sans` (source-only), `unifrakturmaguntia` / `blackletter.fraktur` (catalogue-only), `ornaments.classic` (runtime, `unicodeOrnament`; its selector equals its family ID, and a text request is refused in both namespaces). Contract violations (wrong hash, swapped bytes, shared path, duplicate style, variable descriptor) are injected by a test-only wrapper around the real adapter; it adds no families or descriptors.
 
-Covered cases: selector and family ID give the same face, bytes, glyph IDs, positions and clusters for Latin, Greek and combining samples, and contours extract for the selected face; missing Source Sans 3 Medium Italic, 450 and oblique; missing Cascadia Mono Bold and Italic; text request for an ornament (legacy dotted ID) versus explicit ornament kind; unknown selector, display name, file name and wrong namespace; source-only and catalogue-only; axis on a static face; tnum; wrong hash; swapped bytes; path outside the family; ambiguous provider answer; unsafe paths; variable descriptor; repeat determinism; legacy `FontReference` encoding.
+Covered cases: selector and family ID give the same face, bytes, glyph IDs, positions and clusters for Latin, Greek and combining samples, and contours extract for the selected face; missing Source Sans 3 Medium Italic, 450 and oblique; missing Cascadia Mono Bold and Italic; text request for an ornament (legacy dotted ID and selector) versus explicit ornament kind; unknown selector, display name, file name and wrong namespace; source-only and catalogue-only; axis on a static face; tnum; wrong hash; swapped bytes; face/path pair outside the catalogue; ambiguous provider answer; unsafe paths; variable descriptor; repeat determinism; legacy `FontReference` encoding.
 
 ## Proposed public interface (for Fonts and DesignTokens review, not frozen)
 
@@ -94,7 +93,7 @@ case .failure(let other):
 let legacy = try FaceRequest(FontReference(family: "source-sans-3", weight: 400), size: 12)
 ```
 
-Open questions for Fonts (#8): the module and type names of the lookup and descriptor; face ID format; whether `unitsPerEm` and glyph count ship in descriptors (ACKed in principle); how resource kind and catalogue-only/source-only stubs are encoded; the projection schema version and the pinned candidate revision Typography may depend on.
+Answers to the open questions of Swift-Fonts#9: the face ID format `<familyID>/<weight name>[-italic|-oblique]` works for Typography (it never parses face IDs, it only compares them). Byte-derived `ornaments.flourish/medium` is fine from the engine side, since selection uses `usWeightClass` too. Once the API is frozen, the public `FontQuery` above can become a thin wrapper over `FontCatalogQuery` or reuse it directly.
 
 ## Apple/Linux evidence
 
@@ -120,4 +119,4 @@ Consequence: a glyph-ID parity gate cannot be declared for Greek yet. Positions 
 
 ## Holds
 
-Production provider adapter (waits for a pinned Fonts API), public ABI, variable faces and axes, explicit features including tnum, tracking, fallback policy, BiDi/complex scripts, cross-backend tolerances (only after recorded differences), Math/Graphics migration, DesignTokens binding, Gallery, release.
+Release tag pin of Swift-Fonts (revision pin until a qualified Fonts tag), public ABI, variable faces and axes, explicit features including tnum, tracking, fallback policy, BiDi/complex scripts, cross-backend tolerances (only after recorded differences), Math/Graphics migration, DesignTokens binding, Gallery, release.
