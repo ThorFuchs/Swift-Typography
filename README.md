@@ -21,3 +21,32 @@ Swift-Fonts ─→ Swift-Typography ─┐
 
 Scaffold: `FontReference` names a face of a vendored family and resolves it
 against Swift-Fonts' manifest.
+
+## Ornament rendering contract (R1 candidate)
+
+The public `OrnamentReference` stores a stable catalog ID, not an arbitrary
+PUA character. `OrnamentCatalog` reads the canonical Swift-Fonts manifest
+and resolves only explicitly bound scalar/font pairs, along with a URL for
+the same outline SVG. The catalog checks uniqueness, resource paths, known
+families, encoding and file existence. Native CoreText uses the explicit
+font binary and rejects fallback or missing glyphs. No decorative ASCII
+mapping and no process-global font registration are needed.
+
+The two render paths preserve identity: inline text uses the explicit
+font run and baseline; graphic composition uses the same SVG asset with
+its own geometry. Section-break semantics and accessibility are separate
+from ornamental presentation. A private-use scalar must not become
+unqualified document text; PDF/EPUB export qualification is still open.
+
+This review branch temporarily pins the exact Swift-Fonts R0 candidate
+commit so CI can qualify both repos together. The release dependency must
+be changed back to a suitable semantic-version constraint after the asset
+PR is merged and released (VERSION-based release workflow). Do not merge
+this revision dependency as a published SwiftPM version. No font binaries
+or duplicate SVGs are included in Swift-Typography.
+
+The R1 gate runs 103 catalog resolutions on all platforms; on Apple it
+also tries every ornament at 12, 32 and 96 pt with CoreText, checking its
+actual run font and nonzero glyph. Linux binary/shape/vector QA already
+passes in Swift-Fonts; successful Apple CI and actual consumer PDF/EPUB
+tests remain necessary before a production claim.
