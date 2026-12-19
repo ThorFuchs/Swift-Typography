@@ -13,21 +13,7 @@ extension StaticTextShaper {
     static func shapeHarfBuzz(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
         let expected = face.identity
-        return try face.bytes.withUnsafeBytes { bytes in
-            var library: FT_Library?
-            guard FT_Init_FreeType(&library) == 0, let library else { throw StaticTextError.backendUnavailable }
-            defer { FT_Done_FreeType(library) }
-            var ft: FT_Face?
-            guard let pointer = bytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                  FT_New_Memory_Face(library, pointer, FT_Long(bytes.count), FT_Long(expected.faceIndex), &ft) == 0,
-                  let ft else { throw StaticTextError.invalidIdentity }
-            defer { FT_Done_Face(ft) }
-            guard let name = FT_Get_Postscript_Name(ft), String(cString: name) == expected.postScriptName,
-                  Int(ft.pointee.num_glyphs) == expected.glyphCount,
-                  Int(ft.pointee.units_per_EM) == expected.unitsPerEm,
-                  ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_SCALABLE) != 0,
-                  ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_MULTIPLE_MASTERS) == 0,
-                  FT_Select_Charmap(ft, FT_ENCODING_UNICODE) == 0 else { throw StaticTextError.invalidIdentity }
+        return try withVerifiedFreeTypeFace(face) { ft, bytes in
             // Cross-check the raw scalar map against the actual FT face.
             for scalar in text.unicodeScalars {
                 let actual = FT_Get_Char_Index(ft, FT_ULong(scalar.value))
@@ -76,6 +62,30 @@ extension StaticTextShaper {
             }
             return (result, x)
         }
+    }
+}
+
+/// All FreeType handles are scoped to this synchronous closure. The face is
+/// disposed before Data's borrowed bytes cease to be valid.
+func withVerifiedFreeTypeFace<T>(_ face: VerifiedStaticFace,
+                                 _ body: (FT_Face, UnsafeRawBufferPointer) throws -> T) throws -> T {
+    let expected = face.identity
+    return try face.bytes.withUnsafeBytes { bytes in
+        var library: FT_Library?
+        guard FT_Init_FreeType(&library) == 0, let library else { throw StaticTextError.backendUnavailable }
+        defer { FT_Done_FreeType(library) }
+        var ft: FT_Face?
+        guard let pointer = bytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
+              FT_New_Memory_Face(library, pointer, FT_Long(bytes.count), FT_Long(expected.faceIndex), &ft) == 0,
+              let ft else { throw StaticTextError.invalidIdentity }
+        defer { FT_Done_Face(ft) }
+        guard let name = FT_Get_Postscript_Name(ft), String(cString: name) == expected.postScriptName,
+              Int(ft.pointee.num_glyphs) == expected.glyphCount,
+              Int(ft.pointee.units_per_EM) == expected.unitsPerEm,
+              ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_SCALABLE) != 0,
+              ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_MULTIPLE_MASTERS) == 0,
+              FT_Select_Charmap(ft, FT_ENCODING_UNICODE) == 0 else { throw StaticTextError.invalidIdentity }
+        return try body(ft, bytes)
     }
 }
 #endif
