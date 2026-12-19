@@ -100,7 +100,23 @@ Open questions for Fonts (#8): the module and type names of the lookup and descr
 
 `parityReportForSelectedFaces` prints one `CT-T01E-PARITY` JSON line per face × size (12/24/36 pt) × sample (Latin `office AV München`, Greek `Αλφα βήτα`, combining `e\u0301a\u0308`): glyph IDs, cluster starts, x/y, advances and width rounded to 0.001 pt. It asserts structural validity only. Two successful jobs are not a numerical comparison; the comparison below is made from the two CI logs.
 
-Pending the first CI run on this branch.
+First CI run [50518837604](https://github.com/ThorFuchs/Swift-Typography/actions/runs/50518837604) at `b7d3dee91fb789ac657d5cfad48d1fbb3024c919`:
+
+- Linux / Swift 6.4.2 (HarfBuzz/FreeType), [job 155879376618](https://github.com/ThorFuchs/Swift-Typography/actions/runs/50518837604/job/155879376618): SUCCESS, 24 Typography + 6 OpenType tests. Local Linux run (Swift 6.4.2, HarfBuzz 8.3.0, FreeType 26.1.20) gives the same 27 report lines.
+- Apple / Xcode 27.2 (CoreText), [job 155879376751](https://github.com/ThorFuchs/Swift-Typography/actions/runs/50518837604/job/155879376751): SUCCESS, 26 Typography (includes the Apple-only ornament tests) + 6 OpenType tests.
+
+Numerical comparison of the 27 line pairs (3 faces × 12/24/36 pt × 3 samples):
+
+| Observation | Result |
+|---|---|
+| Cluster starts | identical in all 27 |
+| x, y, advances, run width (rounded to 0.001 pt) | identical in all 27, max difference 0.000 pt |
+| Glyph IDs | identical in 21; differ in 6 |
+| Differing lines | Source Sans 3 Regular and Italic, Greek sample, all three sizes, one glyph |
+
+The difference: for U+03AE `ή` HarfBuzz returns the cmap glyph 865 `etatonos`; CoreText returns 994 `uni1F75` (polytonic oxia form). In Source Sans 3 that substitution is `locl` lookup 44, registered only for script `grek` language `PGR` (polytonic Greek). Both backends receive language `el`, so CoreText applies the polytonic localisation to modern Greek while HarfBuzz does not. Advances are equal, so metrics and positions match; the glyph identity does not. Cascadia Mono has no such lookup and matches fully. Combining sequences compose to the same precomposed glyphs on both backends.
+
+Consequence: a glyph-ID parity gate cannot be declared for Greek yet. Positions and advances support a strict tolerance for these samples, but no tolerance is fixed in tests until the `locl` language mapping is resolved (explicit OpenType language tag on CoreText, or a documented per-backend difference). This is a HOLD on the CT-T01C shaper, not on selection.
 
 ## Holds
 
