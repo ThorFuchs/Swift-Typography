@@ -2,7 +2,7 @@
 // Adapted from Swift-Math-Engine FreeTypeOutlineFont.swift: closure lifetime,
 // FT_Outline_Decompose and contour closure; preserve native quadratic curves.
 #if os(Linux)
-import CFreeType
+import CTypographyFreeType
 
 extension StaticGlyphOutliner {
     static func freeTypeOutlines(_ run: StaticShapedRun, face: VerifiedStaticFace) throws -> [PositionedGlyphContour] {

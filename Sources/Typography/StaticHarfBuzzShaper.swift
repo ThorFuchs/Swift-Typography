@@ -6,8 +6,8 @@
 // handles nor unchecked borrowed pointers escape. Outline rendering is a later slice.
 #if os(Linux)
 import Foundation
-import CHarfBuzz
-import CFreeType
+import CTypographyHarfBuzz
+import CTypographyFreeType
 
 extension StaticTextShaper {
     static func shapeHarfBuzz(_ text: String, face: VerifiedStaticFace, size: Double,

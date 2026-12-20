@@ -13,10 +13,11 @@ var typographyDependencies: [Target.Dependency] = [
 ]
 var backendTargets: [Target] = []
 #if os(Linux)
-typographyDependencies += ["CHarfBuzz", "CFreeType"]
+// SwiftPM targets and Clang modules must coexist with other packages wrapping the same libraries.
+typographyDependencies += ["CTypographyHarfBuzz", "CTypographyFreeType"]
 backendTargets += [
-    .systemLibrary(name: "CHarfBuzz", pkgConfig: "harfbuzz", providers: [.apt(["libharfbuzz-dev"])]),
-    .systemLibrary(name: "CFreeType", pkgConfig: "freetype2", providers: [.apt(["libfreetype-dev"])])
+    .systemLibrary(name: "CTypographyHarfBuzz", pkgConfig: "harfbuzz", providers: [.apt(["libharfbuzz-dev"])]),
+    .systemLibrary(name: "CTypographyFreeType", pkgConfig: "freetype2", providers: [.apt(["libfreetype-dev"])])
 ]
 #endif
 

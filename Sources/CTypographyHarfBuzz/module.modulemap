@@ -1,4 +1,4 @@
-module CHarfBuzz [system] {
+module CTypographyHarfBuzz [system] {
     header "shim.h"
     link "harfbuzz"
     export *
