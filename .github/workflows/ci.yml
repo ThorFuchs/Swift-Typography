@@ -28,6 +28,14 @@ jobs:
         run: swift package resolve
       - name: Test macOS
         run: swift test
+      - name: Public geometry client and FontTools comparison (CoreText)
+        run: |
+          swift run --package-path Examples/PublicGeometryClient
+          mkdir -p "$RUNNER_TEMP/geometry"
+          TYPOGRAPHY_GEOMETRY_OUT="$RUNNER_TEMP/geometry" swift test --filter galleryGeometryDump
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
+          "$RUNNER_TEMP/venv/bin/python" -I Tools/compare_fonttools_geometry.py "$RUNNER_TEMP/geometry" .build/checkouts/Swift-Fonts/Sources/Fonts/Resources/Fonts
       - name: Build and test the standalone gallery scaffold
         run: |
           swift build --package-path Examples/SwiftTypographyGallery --product swift-typography-gallery
@@ -56,5 +64,14 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends pkg-config libfreetype-dev libharfbuzz-dev
       - name: Test
         run: swift test
+      - name: Public geometry client and FontTools comparison (HarfBuzz/FreeType)
+        run: |
+          apt-get install -y --no-install-recommends python3-venv
+          swift run --package-path Examples/PublicGeometryClient
+          mkdir -p /tmp/geometry
+          TYPOGRAPHY_GEOMETRY_OUT=/tmp/geometry swift test --filter galleryGeometryDump
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
+          /tmp/venv/bin/python -I Tools/compare_fonttools_geometry.py /tmp/geometry .build/checkouts/Swift-Fonts/Sources/Fonts/Resources/Fonts
       - name: Test portable gallery selection
         run: swift test --package-path Examples/SwiftTypographyGallery

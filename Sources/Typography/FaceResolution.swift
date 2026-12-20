@@ -301,14 +301,14 @@ public struct FaceResolver: Sendable {
     public static func bundled() throws -> FaceResolver { FaceResolver(catalog: try FontCatalog.bundled()) }
 
     public func resolve(_ request: FaceRequest) throws(FaceSelectionError) -> ResolvedFace {
-        ResolvedFace(try select(request), query: request.query)
+        ResolvedFace(try selectFace(request), query: request.query)
     }
 
     /// Resolve, then shape one run of `text` in that face and report its width.
     public func measure(_ text: String, script: TextScript, with request: FaceRequest)
         throws(TextMeasurementError) -> TextMeasurement {
         let selected: SelectedStaticFace
-        do { selected = try select(request) } catch { throw .selection(error) }
+        do { selected = try selectFace(request) } catch { throw .selection(error) }
         do {
             let run = try selected.shape(text, script: script.internalScript)
             return TextMeasurement(face: ResolvedFace(selected, query: request.query), text: text, width: run.width,
@@ -326,7 +326,9 @@ public struct FaceResolver: Sendable {
         }
     }
 
-    private func select(_ request: FaceRequest) throws(FaceSelectionError) -> SelectedStaticFace {
+    var catalogProvider: FontCatalogFaceProvider { provider }
+
+    func selectFace(_ request: FaceRequest) throws(FaceSelectionError) -> SelectedStaticFace {
         let parameters: TextRunParameters
         do { parameters = try request.parameters() } catch { throw .invalidProvider("request revalidation failed") }
         do {

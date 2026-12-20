@@ -11,6 +11,11 @@ package struct StaticTextFontData: Sendable {
     package let sfnt: OpenTypeSFNT
     package let ascender, descender, lineGap: Int
     package let xHeight: Int?
+    /// OS/2 sCapHeight (version 2+); nil when absent or not positive.
+    package let capHeight: Int?
+    /// Best family / subfamily names from the name table (IDs 21→16→1 and 22→17→2).
+    package let familyName: String?
+    package let styleName: String?
     package let weight: Int
     package let italic, oblique: Bool
     /// Feature tags listed in the GSUB and GPOS FeatureLists (any script/language).
@@ -45,6 +50,10 @@ package struct StaticTextFontData: Sendable {
         self.sfnt = sfnt
         ascender = try hhea.i16(4); descender = try hhea.i16(6); lineGap = try hhea.i16(8)
         xHeight = version >= 2 ? try os2.i16(86) : nil
+        capHeight = version >= 2 ? try os2.i16(88) : nil
+        let names = (try? OpenTypeNameTable(bytes: sfnt.table("name"))) ?? OpenTypeNameTable()
+        familyName = names.best([21, 16, 1])
+        styleName = names.best([22, 17, 2])
         weight = w; self.italic = italic; self.oblique = oblique
         cmap = map; horizontal = hmtx; metricCount = count
         var tags = Set<String>()
@@ -81,5 +90,45 @@ package struct StaticTextFontData: Sendable {
         let g = Int(glyph)
         guard g > 0, g < sfnt.glyphCount else { throw OpenTypeDecodeFailure.missing("invalid glyph ID") }
         return try horizontal.u16(min(g, metricCount - 1) * 4)
+    }
+}
+
+/// Minimal `name` table reader: Windows Unicode BMP/full (3,1|10, en-US first) and
+/// Mac Roman (1,0,0) ASCII records. Unreadable records are skipped, never guessed.
+struct OpenTypeNameTable: Sendable {
+    private var windows: [Int: String] = [:]
+    private var windowsAny: [Int: String] = [:]
+    private var mac: [Int: String] = [:]
+
+    init() {}
+
+    init(bytes: [UInt8]) throws {
+        let r = OpenTypeCheckedReader(bytes: bytes)
+        try r.span(0, 6)
+        let count = try r.u16(2), storage = try r.u16(4)
+        try r.span(6, otMultiply(count, 12))
+        for i in 0..<count {
+            let p = 6 + i * 12
+            let platform = try r.u16(p), encoding = try r.u16(p + 2), language = try r.u16(p + 4)
+            let id = try r.u16(p + 6), length = try r.u16(p + 8), offset = try r.u16(p + 10)
+            let start = storage + offset
+            guard start + length <= bytes.count else { continue }
+            let raw = bytes[start..<(start + length)]
+            if platform == 3, encoding == 1 || encoding == 10, length % 2 == 0 {
+                var units: [UInt16] = []
+                var j = raw.startIndex
+                while j < raw.endIndex { units.append(UInt16(raw[j]) << 8 | UInt16(raw[j + 1])); j += 2 }
+                guard let text = String(validating: units, as: UTF16.self), !text.isEmpty else { continue }
+                if language == 0x409 { windows[id] = windows[id] ?? text }
+                windowsAny[id] = windowsAny[id] ?? text
+            } else if platform == 1, encoding == 0, language == 0, raw.allSatisfy({ $0 < 0x80 }) {
+                if let text = String(validating: raw, as: UTF8.self), !text.isEmpty { mac[id] = mac[id] ?? text }
+            }
+        }
+    }
+
+    func best(_ ids: [Int]) -> String? {
+        for id in ids { if let s = windows[id] ?? windowsAny[id] ?? mac[id] { return s } }
+        return nil
     }
 }

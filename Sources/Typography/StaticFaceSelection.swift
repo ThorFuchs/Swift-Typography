@@ -175,6 +175,44 @@ enum StaticFaceSelector {
                                   face: face, parameters: p)
     }
 
+    /// CT-T01I: the static face of a runtime family whose SHA-256 and face index
+    /// equal the given identity. Nothing is chosen by style or name; no other face
+    /// is tried. `nil` (after the family passed all checks) means no such face.
+    static func selectExact(_ query: FaceQuery, resourceKind: FontResourceKind, sha256: String, faceIndex: UInt32,
+                            from provider: some StaticFaceProvider)
+        throws(FaceSelectionFailure) -> SelectedStaticFace? {
+        let family: ProviderFamily
+        switch provider.lookup(query) {
+        case .unknown: throw .unknown(query)
+        case .unavailable(let id, _, let state): throw .unavailable(familyID: id, state: state)
+        case .runtime(let f): family = f
+        }
+        guard family.resourceKind == resourceKind else {
+            throw .unsupportedResourceKind(familyID: family.familyID, requested: resourceKind, actual: family.resourceKind)
+        }
+        try validate(family, for: query)
+        guard let descriptor = family.faces.first(where: {
+            $0.variationAxes.isEmpty && $0.identity.sha256 == sha256 && $0.identity.faceIndex == faceIndex
+        }) else { return nil }
+        let bytes: Data
+        do { bytes = try provider.bytes(of: descriptor, in: family) }
+        catch { throw .unreadableFace(faceID: descriptor.faceID) }
+        let face: VerifiedStaticFace
+        do { face = try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
+        catch let error as StaticTextError { throw .invalidFaceBytes(faceID: descriptor.faceID, error) }
+        catch { throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity) }
+        // Geometry is reported in font units: one em at its own unit count where the
+        // engine size limit allows, so shaping positions need no rescaling.
+        let parameters: TextRunParameters
+        do {
+            parameters = try TextRunParameters(weight: descriptor.identity.weight, slope: descriptor.identity.slope,
+                                               size: Double(min(descriptor.identity.unitsPerEm, 4096)), unit: .point)
+        } catch { throw .invalidProviderResult("face metrics out of range for \(descriptor.faceID)") }
+        return SelectedStaticFace(query: query, familyID: family.familyID, canonicalSelector: family.canonicalSelector,
+                                  familyVersion: family.version, faceID: descriptor.faceID,
+                                  resourcePath: descriptor.resourcePath, face: face, parameters: parameters)
+    }
+
     private static func validate(_ family: ProviderFamily, for query: FaceQuery) throws(FaceSelectionFailure) {
         guard !family.familyID.isEmpty, !family.faces.isEmpty else {
             throw .invalidProviderResult("empty family")
