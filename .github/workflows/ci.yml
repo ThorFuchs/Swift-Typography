@@ -28,6 +28,10 @@ jobs:
         run: swift package resolve
       - name: Test macOS
         run: swift test
+      - name: Build and test the standalone gallery scaffold
+        run: |
+          swift build --package-path Examples/SwiftTypographyGallery --product swift-typography-gallery
+          swift test --package-path Examples/SwiftTypographyGallery
       - name: Build iOS simulator
         run: >-
           xcodebuild build -scheme Swift-Typography
@@ -52,3 +56,5 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends pkg-config libfreetype-dev libharfbuzz-dev
       - name: Test
         run: swift test
+      - name: Test portable gallery selection
+        run: swift test --package-path Examples/SwiftTypographyGallery
