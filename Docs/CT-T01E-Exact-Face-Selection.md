@@ -117,6 +117,8 @@ The difference: for U+03AE `ή` HarfBuzz returns the cmap glyph 865 `etatonos`; 
 
 Consequence: a glyph-ID parity gate cannot be declared for Greek yet. Positions and advances support a strict tolerance for these samples, but no tolerance is fixed in tests until the `locl` language mapping is resolved (explicit OpenType language tag on CoreText, or a documented per-backend difference). This is a HOLD on the CT-T01C shaper, not on selection.
 
+**CT-T01G follow-up.** An Apple CI probe (main `b176cfe`, Xcode 27.2) showed the cause: CoreText applies the polytonic `locl` for every Greek language input tried (`el`, `el-GR`, `ell`, `grc`), and a `locl` = 0 feature setting does not stop it; with no language attribute, or `en`/`und`, it keeps 865. The CoreText shaper now passes no language for modern Greek, which selects the script's default language system just as HarfBuzz does for `el`. `GreekLocalizationParityTests` asserts nominal cmap glyphs for Greek samples at 12/24/36 pt on every backend.
+
 ## Holds
 
 Release tag pin of Swift-Fonts (revision pin until a qualified Fonts tag), public ABI, variable faces and axes, explicit features including tnum, tracking, fallback policy, BiDi/complex scripts, cross-backend tolerances (only after recorded differences), Math/Graphics migration, DesignTokens binding, Gallery, release.
