@@ -12,10 +12,17 @@ extension StaticTextShaper {
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
         let font = try verifiedCoreTextFont(face, size: size)
-        let attributed = NSAttributedString(string: text, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTLanguageAttributeName as String): script.language
-        ])
+        var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
+        // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
+        // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`
+        // (grek/PGR: etatonos → uni1F75), and a `locl` = 0 feature setting does not stop it.
+        // With no language attribute CoreText uses the script's default language system,
+        // which is what HarfBuzz selects for `el` (no ELL system in the font). Modern Greek
+        // therefore passes no language; Latin keeps `en`. Observed on Xcode 27.2 CI.
+        if script == .latin {
+            attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = script.language
+        }
+        let attributed = NSAttributedString(string: text, attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)
         let runs = CTLineGetGlyphRuns(line) as NSArray
         var result: [RawPositionedTextGlyph] = []
