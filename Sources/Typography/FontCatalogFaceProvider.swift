@@ -29,6 +29,9 @@ struct FontCatalogFaceProvider: StaticFaceProvider {
         case .sourceOnly(let entry, let match):
             return .unavailable(familyID: entry.familyID.rawValue, canonicalSelector: Self.selector(entry, match),
                                 state: .sourceOnly)
+        case .packNotLinked(let family, let match):
+            return .unavailable(familyID: family.entry.familyID.rawValue, canonicalSelector: Self.selector(family.entry, match),
+                                state: .packNotLinked(pack: family.pack ?? family.entry.category))
         case .runtime(let family, let match):
             return .runtime(ProviderFamily(
                 familyID: family.entry.familyID.rawValue, canonicalSelector: Self.selector(family.entry, match),

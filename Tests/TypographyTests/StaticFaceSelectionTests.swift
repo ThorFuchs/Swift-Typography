@@ -115,8 +115,8 @@ private func failure(_ r: StaticFaceRequest, _ p: (any StaticFaceProvider)? = ni
         #expect(try failure(try request(q)) == .unknown(q))
     }
     // Known, but no runtime face and no path.
-    #expect(try failure(try request(.selector("sans.geometric"))) == .unavailable(familyID: "montserrat", state: .sourceOnly))
-    #expect(try failure(try request(.familyID("montserrat"))) == .unavailable(familyID: "montserrat", state: .sourceOnly))
+    #expect(try failure(try request(.selector("effects.highlight"))) == .unavailable(familyID: "zilla-slab-highlight", state: .sourceOnly))
+    #expect(try failure(try request(.familyID("zilla-slab-highlight"))) == .unavailable(familyID: "zilla-slab-highlight", state: .sourceOnly))
     // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
     // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     // Exact weight/slope only: no nearest cut, no synthetic italic or bold.
@@ -220,10 +220,15 @@ private func sourceSansFace(_ p: FontCatalogFaceProvider, _ faceID: String) -> P
     let variable = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wght"]) } }
     #expect(try failure(try request(.selector("mono.default")), variable) ==
             .invalidFaceBytes(faceID: "cascadia-mono/regular", .invalidIdentity))
-    // A variable descriptor without `wght` cannot serve a weight.
+    // A variable descriptor without `wght` serves only its own weight, and its claimed axes
+    // are still checked against the bytes.
     let widthOnly = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wdth"]) } }
     #expect(try failure(try request(.selector("mono.default")), widthOnly) ==
-            .unavailableStyle(familyID: "cascadia-mono", weight: 400, slope: .upright))
+            .invalidFaceBytes(faceID: "cascadia-mono/regular", .invalidIdentity))
+    #expect(try failure(try request(.selector("mono.default"), weight: 700), widthOnly) ==
+            .unavailableStyle(familyID: "cascadia-mono", weight: 700, slope: .upright))
+    #expect(StaticFaceSelector.isSafeRelativePath("deftone-stylus/Deftone Stylus.otf"))
+    #expect(!StaticFaceSelector.isSafeRelativePath("a/ b.otf") && !StaticFaceSelector.isSafeRelativePath("a /b.otf"))
 }
 
 @Test func selectionIsDeterministicAcrossRepeatedCalls() throws {

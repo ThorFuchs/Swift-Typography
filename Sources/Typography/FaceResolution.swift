@@ -252,6 +252,9 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
     case catalogOnly(familyID: String)
     /// Source custodied in Swift-Fonts but not in the runtime projection.
     case sourceOnly(familyID: String)
+    /// Runtime-present in the opt-in Swift-Fonts product `FontPack<Category>` for `pack`,
+    /// which this process does not link. Link that product; nothing is substituted.
+    case packNotLinked(familyID: String, pack: String)
     case unsupportedResourceKind(familyID: String, requested: FontResourceKind, actual: FontResourceKind)
     /// No static face, and no variable face's named instance, with exactly this weight and slope.
     case unavailableStyle(familyID: String, weight: Int, slope: FontSlope)
@@ -267,6 +270,7 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
         case .unknown: self = .unknown(query)
         case .unavailable(let id, .catalogOnly): self = .catalogOnly(familyID: id)
         case .unavailable(let id, .sourceOnly): self = .sourceOnly(familyID: id)
+        case .unavailable(let id, .packNotLinked(let pack)): self = .packNotLinked(familyID: id, pack: pack)
         case .unsupportedResourceKind(let id, let r, let a): self = .unsupportedResourceKind(familyID: id, requested: r, actual: a)
         case .unavailableStyle(let id, let w, let s): self = .unavailableStyle(familyID: id, weight: w, slope: FontSlope(s))
         case .unsupportedFeatures(let face, let tags): self = .unsupportedFeatures(faceID: face, tags: tags)

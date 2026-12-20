@@ -31,7 +31,7 @@ import Typography
     }
     #expect(failure(try FaceRequest(.selector("sans.nope"), size: 12)) == .unknown(.selector("sans.nope")))
     #expect(failure(try FaceRequest(.familyID("Source Sans 3"), size: 12)) == .unknown(.familyID("Source Sans 3")))
-    #expect(failure(try FaceRequest(.selector("sans.geometric"), size: 12)) == .sourceOnly(familyID: "montserrat"))
+    #expect(failure(try FaceRequest(.selector("effects.highlight"), size: 12)) == .sourceOnly(familyID: "zilla-slab-highlight"))
     // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
     // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     #expect(failure(try FaceRequest(.selector("sans.source"), weight: 500, slope: .italic, size: 12)) ==
@@ -68,8 +68,8 @@ import Typography
     #expect(throws: TextMeasurementError.unsupportedScalar(0x4E00)) {
         try resolver.measure("一", script: .latin, with: request)
     }
-    #expect(throws: TextMeasurementError.selection(.sourceOnly(familyID: "montserrat"))) {
-        try resolver.measure("A", script: .latin, with: FaceRequest(.selector("sans.geometric"), size: 12))
+    #expect(throws: TextMeasurementError.selection(.sourceOnly(familyID: "zilla-slab-highlight"))) {
+        try resolver.measure("A", script: .latin, with: FaceRequest(.selector("effects.highlight"), size: 12))
     }
 }
 

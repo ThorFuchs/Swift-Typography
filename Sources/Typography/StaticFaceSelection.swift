@@ -27,11 +27,13 @@ extension FontReference {
 }
 
 /// Recognized-but-unusable states. Neither carries a face or a file path.
-enum ProviderFamilyState: String, Hashable, Sendable {
+enum ProviderFamilyState: Hashable, Sendable {
     /// Known catalogue identity without verified source.
     case catalogOnly
     /// Source custodied in Swift-Fonts but not part of the runtime projection.
     case sourceOnly
+    /// Runtime-present in the opt-in Swift-Fonts pack `pack`, which this process does not link.
+    case packNotLinked(pack: String)
 }
 
 /// One immutable face of a runtime-present family, as the provider declares it.
@@ -161,9 +163,11 @@ enum StaticFaceSelector {
             return try selected(face, descriptor, family, request)
         }
         // CT-T01J: no static cut, so the one variable face of this slope may serve the
-        // weight through its own named instance; other axes stay at their defaults.
+        // weight through its own named instance; other axes stay at their defaults. A
+        // variable face without `wght` serves only its own OS/2 weight, at its default.
         guard let descriptor = family.faces.first(where: {
-            !$0.variationAxes.isEmpty && $0.identity.slope == p.slope && $0.variationAxes.contains("wght")
+            !$0.variationAxes.isEmpty && $0.identity.slope == p.slope
+                && ($0.variationAxes.contains("wght") || $0.identity.weight == p.weight)
         }) else {
             throw .unavailableStyle(familyID: family.familyID, weight: p.weight, slope: p.slope)
         }
@@ -276,7 +280,9 @@ enum StaticFaceSelector {
     static func isSafeRelativePath(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard !path.isEmpty, !path.hasPrefix("/"), !path.contains(":"),
-              path.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7F && $0 != 0x5C }) else { return false }
-        return parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+              path.utf8.allSatisfy({ $0 >= 0x20 && $0 < 0x7F && $0 != 0x5C }) else { return false }
+        // Inner spaces occur in upstream file names ("Deftone Stylus.otf"); a component
+        // never starts or ends with one.
+        return parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." && $0.first != " " && $0.last != " " }
     }
 }

@@ -62,13 +62,24 @@ struct VerifiedStaticFace: Sendable {
 
     /// CT-T01J: the named instance with `wght` = `weight` whose other coordinates are all
     /// axis defaults. Nil when the face is static or has no such instance.
+    ///
+    /// A face without a `wght` axis (for example only `opsz`, or design axes such as
+    /// `XROT`/`YROT`) serves exactly its OS/2 weight, at the default location: its named
+    /// instance there if it has one, otherwise the unnamed default instance.
     func namedInstance(weight: Int) -> VerifiedStaticFace? {
-        guard let variations = raw.variations,
-              let w = variations.axes.firstIndex(where: { $0.tag == "wght" }) else { return nil }
+        guard let variations = raw.variations else { return nil }
+        let w = variations.axes.firstIndex(where: { $0.tag == "wght" })
+        if w == nil, weight != identity.weight { return nil }
         let matches = variations.instances.filter { instance in
             instance.coordinates.indices.allSatisfy { i in
                 i == w ? instance.coordinates[i] == Double(weight) : instance.coordinates[i] == variations.axes[i].defaultValue
             }
+        }
+        if w == nil, matches.isEmpty {
+            var copy = self
+            copy.instance = VariationInstance(coordinates: variations.axes.map { .init(tag: $0.tag, value: $0.defaultValue) },
+                                              postScriptName: nil, weight: weight)
+            return copy
         }
         guard matches.count == 1, let match = matches.first else { return nil }
         // hhea line metrics are reported unvaried; a face whose MVAR varies them is not
