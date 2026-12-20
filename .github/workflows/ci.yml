@@ -40,6 +40,11 @@ jobs:
         run: |
           swift build --package-path Examples/SwiftTypographyGallery --product swift-typography-gallery
           swift test --package-path Examples/SwiftTypographyGallery
+      - name: Wave 2 integration client (one revision per package; crypto floor)
+        run: |
+          Integration/Wave2Client/verify.sh
+          WAVE2_CRYPTO=floor Integration/Wave2Client/verify.sh
+          cat Integration/Wave2Client/results/*/resolution.md Integration/Wave2Client/results/*/summary.txt
       - name: Build iOS simulator
         run: >-
           xcodebuild build -scheme Swift-Typography
@@ -75,3 +80,8 @@ jobs:
           /tmp/venv/bin/python -I Tools/compare_fonttools_geometry.py /tmp/geometry .build/checkouts/Swift-Fonts/Sources/Fonts/Resources/Fonts
       - name: Test portable gallery selection
         run: swift test --package-path Examples/SwiftTypographyGallery
+      - name: Wave 2 integration client (one revision per package; crypto floor)
+        run: |
+          Integration/Wave2Client/verify.sh
+          WAVE2_CRYPTO=floor Integration/Wave2Client/verify.sh
+          cat Integration/Wave2Client/results/*/resolution.md Integration/Wave2Client/results/*/summary.txt
