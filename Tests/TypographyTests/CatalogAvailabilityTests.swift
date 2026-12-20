@@ -86,7 +86,9 @@ enum ProjectionFixture {
 
     /// Every typed outcome, by selector and by family ID, on controlled rows.
     @Test func controlledFixtureKeepsEveryOutcomeDistinct() throws {
-        let resolver = FaceResolver(catalog: try ProjectionFixture.catalog())
+        let catalog = try ProjectionFixture.catalog()
+        let resolver = FaceResolver(catalog: catalog)
+        #expect(resolver.projection.catalogCommit == catalog.catalogCommit)
         #expect(publicFailure(resolver, .selector("fixture.nope")) == .unknown(.selector("fixture.nope")))
         #expect(publicFailure(resolver, .familyID("fixture.catalog-only")) == .unknown(.familyID("fixture.catalog-only")),
                 "a selector is never read as a family ID")
@@ -146,6 +148,7 @@ enum ProjectionFixture {
         }
         #expect(catalog.catalogRevision == "R1-VENDOR-R0")
         #expect(catalog.catalogCommit == expected.catalogCommit, "projection of Swift-Fonts \(expected.fontsCommit)")
+        #expect(resolver.projection == FontProjectionIdentity(catalogRevision: "R1-VENDOR-R0", catalogCommit: expected.catalogCommit))
         #expect(counts == ["runtime": expected.runtime, "sourceOnly": expected.sourceOnly, "catalogOnly": expected.catalogOnly])
         let fraktur: FaceSelectionError = expected.fraktur == .catalogOnly
             ? .catalogOnly(familyID: "unifrakturmaguntia") : .sourceOnly(familyID: "unifrakturmaguntia")

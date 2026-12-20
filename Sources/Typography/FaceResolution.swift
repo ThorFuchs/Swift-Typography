@@ -289,10 +289,31 @@ public struct TextMeasurement: Hashable, Sendable {
     public let backend: TextShapingBackendName
 }
 
+/// The Swift-Fonts projection a resolver answers from. Availability (runtime,
+/// source-only, catalogue-only) belongs to this concrete projection: the catalogue
+/// revision string alone names several projections with different availability, so
+/// keys and evidence that depend on availability use `catalogCommit` as well.
+public struct FontProjectionIdentity: Hashable, Sendable, Codable {
+    /// Source catalogue revision, for example `R1-VENDOR-R0`.
+    public let catalogRevision: String
+    /// Commit of the source catalogue the projection was built from.
+    public let catalogCommit: String
+
+    public init(catalogRevision: String, catalogCommit: String) {
+        self.catalogRevision = catalogRevision
+        self.catalogCommit = catalogCommit
+    }
+}
+
 /// Resolves `FaceRequest`s against the Swift-Fonts runtime projection. Deterministic;
 /// reads and verifies face bytes on each call (no cache yet).
 public struct FaceResolver: Sendable {
     private let provider: FontCatalogFaceProvider
+
+    /// The projection whose availability this resolver reports.
+    public var projection: FontProjectionIdentity {
+        FontProjectionIdentity(catalogRevision: provider.catalog.catalogRevision, catalogCommit: provider.catalog.catalogCommit)
+    }
 
     /// Over a validated Swift-Fonts catalogue projection.
     public init(catalog: FontCatalog) { provider = FontCatalogFaceProvider(catalog: catalog) }
