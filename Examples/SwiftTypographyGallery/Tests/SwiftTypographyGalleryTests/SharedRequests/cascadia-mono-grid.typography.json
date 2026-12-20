@@ -1,0 +1,25 @@
+{
+  "profile": "typography.repertoire.glyph-grid",
+  "data": {
+    "font": {
+      "ref": "mono.default",
+      "sha256": "7498d9174e5d41203ed3025415ee5a19069f4bb87b06828596991e4c8ced67d1",
+      "faceIndex": 0
+    },
+    "scalars": [
+      "U+0041",
+      "U+0067",
+      "U+00E4",
+      "U+03B1",
+      "U+0030",
+      "U+004F",
+      "U+0031",
+      "U+006C"
+    ]
+  },
+  "properties": {
+    "emSize": 72,
+    "showCodepoints": true,
+    "columns": 4
+  }
+}
