@@ -21,6 +21,8 @@ Swift-Fonts ─→ Swift-Typography ─┐
 
 ## Status
 
+Public glyph geometry (candidate, [CT-T01I](Docs/CT-T01I-Public-Glyph-Geometry.md)): `FaceResolver.outlineFace` resolves an exact face by selector or family ID plus SHA-256, and returns nominal glyph IDs, outlines and ink bounds in font units and shaped runs with UTF-8 clusters. See `Examples/PublicGeometryClient`.
+
 Scaffold: `FontReference` names a face of a vendored family and resolves it
 against Swift-Fonts' manifest.
 

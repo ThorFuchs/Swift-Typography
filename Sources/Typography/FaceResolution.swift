@@ -289,10 +289,31 @@ public struct TextMeasurement: Hashable, Sendable {
     public let backend: TextShapingBackendName
 }
 
+/// The Swift-Fonts projection a resolver answers from. Availability (runtime,
+/// source-only, catalogue-only) belongs to this concrete projection: the catalogue
+/// revision string alone names several projections with different availability, so
+/// keys and evidence that depend on availability use `catalogCommit` as well.
+public struct FontProjectionIdentity: Hashable, Sendable, Codable {
+    /// Source catalogue revision, for example `R1-VENDOR-R0`.
+    public let catalogRevision: String
+    /// Commit of the source catalogue the projection was built from.
+    public let catalogCommit: String
+
+    public init(catalogRevision: String, catalogCommit: String) {
+        self.catalogRevision = catalogRevision
+        self.catalogCommit = catalogCommit
+    }
+}
+
 /// Resolves `FaceRequest`s against the Swift-Fonts runtime projection. Deterministic;
 /// reads and verifies face bytes on each call (no cache yet).
 public struct FaceResolver: Sendable {
     private let provider: FontCatalogFaceProvider
+
+    /// The projection whose availability this resolver reports.
+    public var projection: FontProjectionIdentity {
+        FontProjectionIdentity(catalogRevision: provider.catalog.catalogRevision, catalogCommit: provider.catalog.catalogCommit)
+    }
 
     /// Over a validated Swift-Fonts catalogue projection.
     public init(catalog: FontCatalog) { provider = FontCatalogFaceProvider(catalog: catalog) }
@@ -301,14 +322,14 @@ public struct FaceResolver: Sendable {
     public static func bundled() throws -> FaceResolver { FaceResolver(catalog: try FontCatalog.bundled()) }
 
     public func resolve(_ request: FaceRequest) throws(FaceSelectionError) -> ResolvedFace {
-        ResolvedFace(try select(request), query: request.query)
+        ResolvedFace(try selectFace(request), query: request.query)
     }
 
     /// Resolve, then shape one run of `text` in that face and report its width.
     public func measure(_ text: String, script: TextScript, with request: FaceRequest)
         throws(TextMeasurementError) -> TextMeasurement {
         let selected: SelectedStaticFace
-        do { selected = try select(request) } catch { throw .selection(error) }
+        do { selected = try selectFace(request) } catch { throw .selection(error) }
         do {
             let run = try selected.shape(text, script: script.internalScript)
             return TextMeasurement(face: ResolvedFace(selected, query: request.query), text: text, width: run.width,
@@ -326,7 +347,9 @@ public struct FaceResolver: Sendable {
         }
     }
 
-    private func select(_ request: FaceRequest) throws(FaceSelectionError) -> SelectedStaticFace {
+    var catalogProvider: FontCatalogFaceProvider { provider }
+
+    func selectFace(_ request: FaceRequest) throws(FaceSelectionError) -> SelectedStaticFace {
         let parameters: TextRunParameters
         do { parameters = try request.parameters() } catch { throw .invalidProvider("request revalidation failed") }
         do {

@@ -1,0 +1,23 @@
+{
+  "commit": "9e182a50348f233681c84e623150de8c5fbaa98d",
+  "files": {
+    "cascadia-mono-anatomy.typography.json": {
+      "gitBlob": "0af58d2acacb1ba3abc019bce968bdc111e9e772",
+      "sha256": "b949fb19fd7a50ef28441bafeb3cc6fab842f2d651dddb0d8ad0f8c5d34eaac9"
+    },
+    "cascadia-mono-grid.typography.json": {
+      "gitBlob": "6b8e95ae6e2650afef6ef9385ac4ae95cb85a42c",
+      "sha256": "52b3f41d2edb01c3c9c146d6e81b69b958299f6db1a02d724d8e3bb47a4c0ef4"
+    },
+    "source-sans-3-anatomy.typography.json": {
+      "gitBlob": "e17aa260076e15351e4eaa34f681882a48aab40e",
+      "sha256": "8f2d5c96d5e6dff0ec2baed9e612b2b8de176825adc68e6546f59642b10f0e3e"
+    },
+    "source-sans-3-grid.typography.json": {
+      "gitBlob": "c1464892d617fe6f9bc9319520c7ae0531445028",
+      "sha256": "2906979797e7ce8736c8bd756da5c8102fbf84ad2c7efd963037411c9bc8bb05"
+    }
+  },
+  "path": "Examples/Galleries",
+  "repository": "https://github.com/ThorFuchs/Swift-Typography-Graphics"
+}

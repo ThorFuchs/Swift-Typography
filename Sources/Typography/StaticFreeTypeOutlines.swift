@@ -6,8 +6,14 @@ import CTypographyFreeType
 
 extension StaticGlyphOutliner {
     static func freeTypeOutlines(_ run: StaticShapedRun, face: VerifiedStaticFace) throws -> [PositionedGlyphContour] {
+        try withFreeTypeContourLoader(face, size: run.sizePoints) { try collect(run, load: $0) }
+    }
+
+    /// Unscaled, unhinted FreeType outlines multiplied once by `size / unitsPerEm`.
+    static func withFreeTypeContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
+                                             _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
         try withVerifiedFreeTypeFace(face) { ft, _ in
-            try collect(run) { id in
+            try body { id in
                 let flags = FT_Int32(FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP)
                 guard FT_Load_Glyph(ft, FT_UInt(id), flags) == 0,
                       let slot = ft.pointee.glyph, slot.pointee.format == FT_GLYPH_FORMAT_OUTLINE else {
@@ -16,7 +22,7 @@ extension StaticGlyphOutliner {
                 var outline = slot.pointee.outline
                 guard outline.flags & FT_Int32(FT_OUTLINE_EVEN_ODD_FILL) == 0 else { throw StaticOutlineError.unsupportedOutline }
                 if outline.n_points == 0 && outline.n_contours == 0 { return try GlyphContour([]) }
-                let collector = FTContourCollector(scale: run.sizePoints / Double(face.identity.unitsPerEm))
+                let collector = FTContourCollector(scale: size / Double(face.identity.unitsPerEm))
                 var callbacks = FT_Outline_Funcs(move_to: contourMove, line_to: contourLine,
                     conic_to: contourConic, cubic_to: contourCubic, shift: 0, delta: 0)
                 guard FT_Outline_Decompose(&outline, &callbacks, Unmanaged.passUnretained(collector).toOpaque()) == 0,

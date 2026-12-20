@@ -7,8 +7,14 @@ import CoreGraphics
 
 extension StaticGlyphOutliner {
     static func coreTextOutlines(_ run: StaticShapedRun, face: VerifiedStaticFace) throws -> [PositionedGlyphContour] {
-        let font = try verifiedCoreTextFont(face, size: run.sizePoints)
-        return try collect(run) { id in
+        try withCoreTextContourLoader(face, size: run.sizePoints) { try collect(run, load: $0) }
+    }
+
+    /// One verified CTFont at `size` points; the loader returns local y-up contours in points.
+    static func withCoreTextContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
+                                             _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
+        let font = try verifiedCoreTextFont(face, size: size)
+        return try body { id in
             guard let path = CTFontCreatePathForGlyph(font, CGGlyph(id), nil), !path.isEmpty else {
                 var glyph = CGGlyph(id), rect = CGRect.zero
                 _ = CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, &rect, 1)

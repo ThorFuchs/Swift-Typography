@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // CT-T01E selection against the real Swift-Fonts provider API (`FontCatalog`,
-// schema 1) at Swift-Fonts main 3c2d246cff87caad35979d9c962cec0496116b85
-// (merged #9; projection from catalogue commit 1596d6f5). No fixture inventory: every family, selector, state and face
+// schema 1) at the Swift-Fonts revision pinned in Package.swift
+// (projection availability per digest: CatalogAvailabilityTests). No fixture inventory: every family, selector, state and face
 // descriptor comes from the bundled projection. Expected face IDs and hashes below
 // are assertions, cross-checked with the independent values in
 // https://github.com/ThorFuchs/Swift-Fonts/issues/8#issuecomment-7870183295.
@@ -117,10 +117,8 @@ private func failure(_ r: StaticFaceRequest, _ p: (any StaticFaceProvider)? = ni
     // Known, but no runtime face and no path.
     #expect(try failure(try request(.selector("sans.plex"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
     #expect(try failure(try request(.familyID("ibm-plex-sans"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
-    #expect(try failure(try request(.familyID("unifrakturmaguntia"))) ==
-            .unavailable(familyID: "unifrakturmaguntia", state: .catalogOnly))
-    #expect(try failure(try request(.selector("blackletter.fraktur"))) ==
-            .unavailable(familyID: "unifrakturmaguntia", state: .catalogOnly))
+    // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
+    // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     // Exact weight/slope only: no nearest cut, no synthetic italic or bold.
     #expect(try failure(try request(.selector("sans.source"), weight: 500, slope: .italic)) ==
             .unavailableStyle(familyID: "source-sans-3", weight: 500, slope: .italic))

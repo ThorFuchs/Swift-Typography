@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+// CT-T01I: public glyph geometry for downstream renderers (Swift-Typography-Graphics
+// native provider, galleries). Exact-face glyph lookup, shaped positions and detached
+// contours in font units. Candidate API: names may change before a qualified release.
+// No backend handle, file path, URL or mutable font data leaves this file.
+import Foundation
+import TypographyOpenTypeCore
+import Fonts
+
+/// Font design units, baseline y-up.
+public struct GlyphPoint: Hashable, Sendable {
+    public let x: Double
+    public let y: Double
+    public init(x: Double, y: Double) { self.x = x; self.y = y }
+}
+
+/// One element of a glyph contour, in font units, y-up. Each contour starts with
+/// `move` and ends with `close`. Quadratic segments stay quadratic (TrueType),
+/// cubic segments stay cubic (CFF); nothing is converted or flattened.
+public enum GlyphPathElement: Hashable, Sendable {
+    case move(GlyphPoint)
+    case line(GlyphPoint)
+    case quadratic(control: GlyphPoint, end: GlyphPoint)
+    case cubic(control1: GlyphPoint, control2: GlyphPoint, end: GlyphPoint)
+    case close
+}
+
+/// Tight ink bounds of the outline including curve extrema, in font units.
+public struct GlyphBounds: Hashable, Sendable {
+    public let minX: Double
+    public let minY: Double
+    public let maxX: Double
+    public let maxY: Double
+    public init(minX: Double, minY: Double, maxX: Double, maxY: Double) {
+        self.minX = minX; self.minY = minY; self.maxX = maxX; self.maxY = maxY
+    }
+}
+
+/// The outline of one glyph of the exact face. An empty `path` with `bounds == nil`
+/// is a zero-ink glyph (for example a space), not a missing glyph.
+public struct GlyphOutline: Hashable, Sendable {
+    public let glyphID: UInt16
+    /// Horizontal advance from `hmtx`, font units.
+    public let advance: Double
+    public let bounds: GlyphBounds?
+    public let path: [GlyphPathElement]
+}
+
+/// Raw face metrics in font units: `hhea` ascender/descender/line gap, `OS/2`
+/// x-height and cap height (nil when absent or not positive). Not a line-height policy.
+public struct FontUnitMetrics: Hashable, Sendable {
+    public let unitsPerEm: Int
+    public let ascender: Double
+    public let descender: Double
+    public let lineGap: Double
+    public let xHeight: Double?
+    public let capHeight: Double?
+}
+
+/// One shaped glyph, font units, relative to the pen position (HarfBuzz convention).
+public struct ShapedGlyph: Hashable, Sendable {
+    public let glyphID: UInt16
+    /// UTF-8 byte offset of the cluster start in the run text, always at a scalar boundary.
+    public let cluster: Int
+    /// UTF-16 range of the cluster in the run text.
+    public let utf16Range: Range<Int>
+    public let xAdvance: Double
+    public let yAdvance: Double
+    public let xOffset: Double
+    public let yOffset: Double
+}
+
+/// A single left-to-right run shaped by the platform backend in the exact face.
+public struct ShapedGlyphRun: Hashable, Sendable {
+    public let text: String
+    public let script: TextScript
+    public let backend: TextShapingBackendName
+    public let glyphs: [ShapedGlyph]
+    /// Sum of advances, font units.
+    public let advance: Double
+}
+
+/// Typed geometry outcomes. None falls back to another face, glyph or platform font.
+public enum GlyphGeometryError: Error, Hashable, Sendable {
+    case selection(FaceSelectionError)
+    /// Not a lowercase 64-digit hex SHA-256.
+    case invalidIdentity(String)
+    /// The family resolved, but none of its static runtime faces has this exact SHA-256 and face index.
+    case identityNotInFamily(familyID: String, sha256: String, faceIndex: UInt32)
+    /// The face's cmap does not map this scalar (nominal lookup; no fallback, no normalization).
+    case unmappedScalar(UInt32)
+    /// Zero (`.notdef`) or beyond the face's glyph count.
+    case invalidGlyphID(UInt16)
+    /// Colour, bitmap or SVG artwork, or an outline the backend cannot express as contours.
+    case unsupportedOutline(UInt16)
+    case shaping(TextMeasurementError)
+    /// The backend answered inconsistently with the verified face.
+    case backendFailure
+}
+
+/// A verified exact face that answers glyph lookups, outlines and shaping in
+/// font units. Value type; holds verified immutable bytes, no backend handles.
+public struct OutlineFace: Sendable {
+    /// Identity and catalogue provenance. `sizePoints` is the internal shaping em
+    /// (normally `unitsPerEm`); geometry below is always in font units.
+    public let face: ResolvedFace
+    /// Best family / style names from the face's own `name` table.
+    public let familyName: String?
+    public let styleName: String?
+    public let metrics: FontUnitMetrics
+
+    private let selected: SelectedStaticFace
+
+    init(_ selected: SelectedStaticFace) {
+        self.selected = selected
+        face = ResolvedFace(selected, query: selected.publicQuery)
+        let raw = selected.face.raw
+        familyName = raw.familyName
+        styleName = raw.styleName
+        metrics = FontUnitMetrics(unitsPerEm: selected.identity.unitsPerEm, ascender: Double(raw.ascender),
+                                  descender: Double(raw.descender), lineGap: Double(raw.lineGap),
+                                  xHeight: raw.xHeight.flatMap { $0 > 0 ? Double($0) : nil },
+                                  capHeight: raw.capHeight.flatMap { $0 > 0 ? Double($0) : nil })
+    }
+
+    /// Nominal cmap lookup in this exact face; nil when the scalar is unmapped.
+    public func glyphID(for scalar: Unicode.Scalar) -> UInt16? {
+        guard let id = try? selected.face.raw.glyph(for: scalar.value), id > 0 else { return nil }
+        return id
+    }
+
+    /// Outline of the nominal glyph for `scalar`.
+    public func outline(for scalar: Unicode.Scalar) throws(GlyphGeometryError) -> GlyphOutline {
+        guard let id = glyphID(for: scalar) else { throw .unmappedScalar(scalar.value) }
+        return try outline(glyph: id)
+    }
+
+    /// Outline of one glyph ID, font units, y-up.
+    public func outline(glyph id: UInt16) throws(GlyphGeometryError) -> GlyphOutline {
+        try outlines(glyphs: [id])[0]
+    }
+
+    /// Outlines for several glyph IDs from one backend face (order kept, duplicates allowed).
+    public func outlines(glyphs ids: [UInt16]) throws(GlyphGeometryError) -> [GlyphOutline] {
+        let face = selected.face
+        guard ids.count <= 1024 else { throw .backendFailure }
+        for id in ids where id == 0 || Int(id) >= face.identity.glyphCount { throw .invalidGlyphID(id) }
+        let excluded = Set(["COLR", "CBDT", "CBLC", "sbix", "SVG ", "EBDT", "EBLC"])
+        if let first = ids.first, face.raw.sfnt.tables.contains(where: { excluded.contains($0.tag) }) {
+            throw .unsupportedOutline(first)
+        }
+        let unitsPerEm = Double(face.identity.unitsPerEm)
+        var current: UInt16 = ids.first ?? 0
+        do {
+            return try GlyphGeometryBackend.withContourLoader(face, size: unitsPerEm) { load in
+                var cache: [UInt16: GlyphOutline] = [:], total = 0
+                return try ids.map { id in
+                    current = id
+                    if let hit = cache[id] { return hit }
+                    let contour = try load(id)
+                    total += contour.commands.count
+                    guard total <= 100_000 else { throw StaticOutlineError.limitExceeded }
+                    let path = GlyphGeometryBackend.canonical(contour)
+                    let outline = GlyphOutline(glyphID: id, advance: Double(try face.raw.advance(for: id)),
+                                               bounds: GlyphGeometryBackend.inkBounds(path), path: path)
+                    cache[id] = outline
+                    return outline
+                }
+            }
+        } catch StaticOutlineError.unsupportedOutline {
+            throw .unsupportedOutline(current)
+        } catch {
+            throw .backendFailure
+        }
+    }
+
+    /// Shape one run of `text` in this face with the platform backend
+    /// (CoreText on Apple, HarfBuzz on Linux) and report positions in font units.
+    public func shape(_ text: String, script: TextScript) throws(GlyphGeometryError) -> ShapedGlyphRun {
+        let run: StaticShapedRun
+        do { run = try selected.shape(text, script: script.internalScript) }
+        catch let error as StaticTextError {
+            switch error {
+            case .unsupportedScalar(let s): throw .shaping(.unsupportedScalar(s))
+            case .missingGlyph(let s): throw .shaping(.missingGlyph(s))
+            case .unsupportedParameters: throw .shaping(.unsupportedRequest)
+            default: throw .shaping(.backendFailure)
+            }
+        } catch { throw .shaping(.backendFailure) }
+        let toUnits = Double(run.face.unitsPerEm) / run.sizePoints
+        var utf8At: [Int: Int] = [:], u16 = 0, u8 = 0
+        for scalar in text.unicodeScalars {
+            utf8At[u16] = u8
+            u16 += scalar.utf16.count
+            u8 += scalar.utf8.count
+        }
+        var pen = 0.0, penY = 0.0
+        var glyphs: [ShapedGlyph] = []
+        for g in run.glyphs {
+            guard let cluster = utf8At[g.utf16Range.lowerBound] else { throw .backendFailure }
+            glyphs.append(ShapedGlyph(glyphID: g.id, cluster: cluster, utf16Range: g.utf16Range,
+                                      xAdvance: g.advanceX * toUnits, yAdvance: g.advanceY * toUnits,
+                                      xOffset: (g.x - pen) * toUnits, yOffset: (g.y - penY) * toUnits))
+            pen += g.advanceX
+            penY += g.advanceY
+        }
+        return ShapedGlyphRun(text: text, script: script,
+                              backend: run.backend == .coreText ? .coreText : .harfBuzzFreeType,
+                              glyphs: glyphs, advance: run.width * toUnits)
+    }
+}
+
+extension FaceResolver {
+    /// The exact face for a style request, for geometry. Features in the request
+    /// apply to `shape`; outlines are those of the face's default glyphs.
+    public func outlineFace(_ request: FaceRequest) throws(FaceSelectionError) -> OutlineFace {
+        let selected = try selectFace(request)
+        let em = Double(min(selected.identity.unitsPerEm, 4096))
+        guard let parameters = try? TextRunParameters(weight: selected.parameters.weight, slope: selected.parameters.slope,
+                                                      size: em, unit: .point, features: selected.parameters.features)
+        else { throw .invalidProvider("face metrics out of range for \(selected.faceID)") }
+        return OutlineFace(selected.with(parameters))
+    }
+
+    /// The face of the family named by `query` whose bytes hash to exactly `sha256`
+    /// at `faceIndex`. This is how a pinned specimen or snapshot identity is honoured:
+    /// a different cut, style or file is an error, never a substitute.
+    public func outlineFace(_ query: FontQuery, sha256: String, faceIndex: UInt32 = 0,
+                            resourceKind: FontResourceKind = .text) throws(GlyphGeometryError) -> OutlineFace {
+        guard sha256.utf8.count == 64,
+              sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw .invalidIdentity(sha256)
+        }
+        let found: SelectedStaticFace?
+        do {
+            found = try StaticFaceSelector.selectExact(query.internalQuery, resourceKind: resourceKind, sha256: sha256,
+                                                       faceIndex: faceIndex, from: catalogProvider)
+        } catch {
+            throw .selection(FaceSelectionError(error, query: query))
+        }
+        guard let found else {
+            let family: String
+            switch catalogProvider.lookup(query.internalQuery) {
+            case .runtime(let f): family = f.familyID
+            default: family = ""
+            }
+            throw .identityNotInFamily(familyID: family, sha256: sha256, faceIndex: faceIndex)
+        }
+        return OutlineFace(found)
+    }
+}
+
+extension SelectedStaticFace {
+    var publicQuery: FontQuery {
+        switch query {
+        case .selector(let s): .selector(s)
+        case .familyID(let id): .familyID(id)
+        }
+    }
+    func with(_ parameters: TextRunParameters) -> SelectedStaticFace {
+        SelectedStaticFace(query: query, familyID: familyID, canonicalSelector: canonicalSelector,
+                           familyVersion: familyVersion, faceID: faceID, resourcePath: resourcePath,
+                           face: face, parameters: parameters)
+    }
+}
+
+enum GlyphGeometryBackend {
+    static func withContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
+                                     _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
+        #if canImport(CoreText) && canImport(CoreGraphics)
+        try StaticGlyphOutliner.withCoreTextContourLoader(face, size: size, body)
+        #elseif os(Linux)
+        try StaticGlyphOutliner.withFreeTypeContourLoader(face, size: size, body)
+        #else
+        throw StaticTextError.backendUnavailable
+        #endif
+    }
+
+    /// One canonical contour form for every backend: a final straight segment that
+    /// only returns to the contour's start is implied by `close` and dropped, as
+    /// FontTools pens report it. Everything else is kept as the backend reports it.
+    static func canonical(_ contour: GlyphContour) -> [GlyphPathElement] {
+        #if canImport(CoreText) && canImport(CoreGraphics)
+        let restore = true
+        #else
+        let restore = false
+        #endif
+        func p(_ o: OutlinePoint) -> GlyphPoint {
+            let x = restore ? fontUnitGrid(o.x) : o.x, y = restore ? fontUnitGrid(o.y) : o.y
+            return GlyphPoint(x: x == 0 ? 0 : x, y: y == 0 ? 0 : y)
+        }
+        var out: [GlyphPathElement] = []
+        var start: GlyphPoint?
+        for command in contour.commands {
+            switch command {
+            case .move(let a): start = p(a); out.append(.move(p(a)))
+            case .line(let a): out.append(.line(p(a)))
+            case .quad(let c, let e): out.append(.quadratic(control: p(c), end: p(e)))
+            case .cubic(let a, let b, let e): out.append(.cubic(control1: p(a), control2: p(b), end: p(e)))
+            case .close:
+                if case .line(let last)? = out.last, last == start, out.count >= 2 {
+                    if case .move = out[out.count - 2] {} else { out.removeLast() }
+                }
+                out.append(.close)
+            }
+        }
+        return out
+    }
+
+    /// CoreText applies a CFF face's FontMatrix in reduced precision: Cascadia Mono
+    /// (FontMatrix 0.00048828, 2048 units per em) comes back scaled by 1 − 2⁻¹⁹, so 1155
+    /// reads 1154.9978. A coordinate within 2⁻¹⁸ (relative) of a whole font unit is restored
+    /// to it; small coordinates also to the 1/64 grid while that tolerance stays below 1/256
+    /// unit, so the grids cannot be confused. Anything else is kept as reported. FreeType
+    /// reads unscaled units and needs no correction.
+    static func fontUnitGrid(_ v: Double) -> Double {
+        let tolerance = abs(v) * 0x1p-18 + 1e-9
+        let whole = v.rounded()
+        if abs(v - whole) <= tolerance { return whole }
+        let fine = (v * 64).rounded() / 64
+        return tolerance < 1.0 / 256 && abs(v - fine) <= tolerance ? fine : v
+    }
+
+    /// Ink bounds with exact quadratic and cubic extrema (FontTools `BoundsPen`).
+    static func inkBounds(_ path: [GlyphPathElement]) -> GlyphBounds? {
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+        func add(_ x: Double, _ y: Double) {
+            minX = Swift.min(minX, x); maxX = Swift.max(maxX, x)
+            minY = Swift.min(minY, y); maxY = Swift.max(maxY, y)
+        }
+        func roots(_ a: Double, _ b: Double, _ c: Double) -> [Double] {
+            // a t² + b t + c = 0 on (0, 1)
+            var r: [Double] = []
+            if abs(a) < 1e-12 { if abs(b) > 1e-12 { r.append(-c / b) } }
+            else {
+                let d = b * b - 4 * a * c
+                if d >= 0 { let s = d.squareRoot(); r += [(-b + s) / (2 * a), (-b - s) / (2 * a)] }
+            }
+            return r.filter { $0 > 0 && $0 < 1 }
+        }
+        var cur = GlyphPoint(x: 0, y: 0)
+        var any = false
+        for element in path {
+            switch element {
+            case .move(let a), .line(let a):
+                add(a.x, a.y); cur = a; any = true
+            case .quadratic(let c, let e):
+                add(e.x, e.y)
+                for (p0, p1, p2, isX) in [(cur.x, c.x, e.x, true), (cur.y, c.y, e.y, false)] {
+                    let den = p0 - 2 * p1 + p2
+                    guard den != 0 else { continue }
+                    let t = (p0 - p1) / den
+                    guard t > 0, t < 1 else { continue }
+                    let v = (1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * p1 + t * t * p2
+                    if isX { add(v, e.y) } else { add(e.x, v) }
+                }
+                cur = e
+            case .cubic(let c1, let c2, let e):
+                add(e.x, e.y)
+                for (p0, p1, p2, p3, isX) in [(cur.x, c1.x, c2.x, e.x, true), (cur.y, c1.y, c2.y, e.y, false)] {
+                    let a = 3 * (-p0 + 3 * p1 - 3 * p2 + p3), b = 6 * (p0 - 2 * p1 + p2), c = 3 * (p1 - p0)
+                    for t in roots(a, b, c) {
+                        let mt = 1 - t
+                        let v = mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
+                        if isX { add(v, e.y) } else { add(e.x, v) }
+                    }
+                }
+                cur = e
+            case .close:
+                break
+            }
+        }
+        return any ? GlyphBounds(minX: minX, minY: minY, maxX: maxX, maxY: maxY) : nil
+    }
+}

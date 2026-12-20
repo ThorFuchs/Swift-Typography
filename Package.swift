@@ -28,7 +28,7 @@ let package = Package(
         .library(name: "Typography", targets: ["Typography"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "3c2d246cff87caad35979d9c962cec0496116b85"), // Swift-Fonts main with CT-F01 provider API (#9); revision pin, no release
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "4173189ef95056d3b37779f17cb385736a3fc991"), // Swift-Fonts main after W23 (projection bfa5e81d…, CT-F01 provider API); revision pin until a Fonts tag
         // Same major as Swift Math Engine 1.0.1; a range so consumers on later 5.x minors still resolve.
         // Swift Crypto only links on Linux.
         .package(url: "https://github.com/apple/swift-crypto.git", "5.2.0"..<"6.0.0"),
@@ -39,7 +39,7 @@ let package = Package(
         .target(name: "TypographyDigest", dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]),
         .target(name: "Typography", dependencies: typographyDependencies),
         .testTarget(name: "TypographyOpenTypeCoreTests", dependencies: ["TypographyOpenTypeCore"]),
-        .testTarget(name: "TypographyTests", dependencies: ["Typography", .product(name: "Fonts", package: "Swift-Fonts")]),
+        .testTarget(name: "TypographyTests", dependencies: ["Typography", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts")]),
     ] + backendTargets,
     swiftLanguageModes: [.v6]
 )
