@@ -96,8 +96,9 @@ public enum FaceRequestError: Error, Hashable, Sendable {
     case invalidFeature(String)
 }
 
-/// One exact face request. Variation axes and fallback lists are refused by the
-/// engine until qualified, so they are not expressible here. Explicit OpenType
+/// One exact face request. Arbitrary variation coordinates and fallback lists are not
+/// expressible: a variable face serves only the named instance whose `wght` equals
+/// `weight`, with every other axis at its default (CT-T01J). Explicit OpenType
 /// features are checked against the resolved face (CT-T01H).
 public struct FaceRequest: Hashable, Sendable, Codable {
     public let query: FontQuery
@@ -172,6 +173,16 @@ public struct FaceRequest: Hashable, Sendable, Codable {
     }
 }
 
+/// One coordinate of a variable face's named instance.
+public struct FontAxisValue: Hashable, Sendable, Codable {
+    public let tag: String
+    public let value: Double
+    public init(_ tag: String, _ value: Double) {
+        self.tag = tag
+        self.value = value
+    }
+}
+
 /// The exact face a request resolved to, with its byte identity and its raw
 /// vertical metrics scaled to the requested size. No path or URL is exposed.
 public struct ResolvedFace: Hashable, Sendable {
@@ -186,12 +197,21 @@ public struct ResolvedFace: Hashable, Sendable {
     /// Lowercase hex SHA-256 of the face file; with `faceIndex` the exact identity.
     public let sha256: String
     public let faceIndex: UInt32
+    /// PostScript name of the face file (name ID 6).
     public let postScriptName: String
+    /// Weight of what is drawn: the face's own, or the named instance's `wght`.
     public let weight: Int
     public let slope: FontSlope
+    /// CT-T01J: for a variable face, every axis coordinate of the applied named instance
+    /// in `fvar` order; empty for a static face. With `faceID`/`sha256`/`faceIndex` this is
+    /// the identity of what is drawn, so cache keys must include it.
+    public let variation: [FontAxisValue]
+    /// The named instance's own PostScript name (for example `IBMPlexSans-SemiBold`), when recorded.
+    public let instancePostScriptName: String?
     public let unitsPerEm: Int
     public let sizePoints: Double
     /// hhea metrics in points, baseline y-up (descender is negative). Not a line-height policy.
+    /// `xHeight` is nil for a named instance whose `MVAR` varies it (not applied in R0).
     public let ascender: Double
     public let descender: Double
     public let lineGap: Double
@@ -207,14 +227,16 @@ public struct ResolvedFace: Hashable, Sendable {
         sha256 = id.sha256
         faceIndex = id.faceIndex
         postScriptName = id.postScriptName
-        weight = id.weight
+        weight = s.face.effectiveWeight
         slope = FontSlope(id.slope)
+        variation = s.face.instance?.coordinates.map { FontAxisValue($0.tag, $0.value) } ?? []
+        instancePostScriptName = s.face.instance?.postScriptName
         unitsPerEm = id.unitsPerEm
         sizePoints = s.parameters.sizePoints
         ascender = Double(s.face.raw.ascender) * scale
         descender = Double(s.face.raw.descender) * scale
         lineGap = Double(s.face.raw.lineGap) * scale
-        xHeight = s.face.raw.xHeight.map { Double($0) * scale }
+        xHeight = s.face.unvariedXHeight.map { Double($0) * scale }
     }
 }
 
@@ -231,7 +253,7 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
     /// Source custodied in Swift-Fonts but not in the runtime projection.
     case sourceOnly(familyID: String)
     case unsupportedResourceKind(familyID: String, requested: FontResourceKind, actual: FontResourceKind)
-    /// No static face with exactly this weight and slope.
+    /// No static face, and no variable face's named instance, with exactly this weight and slope.
     case unavailableStyle(familyID: String, weight: Int, slope: FontSlope)
     /// The face does not list these feature tags, or they are not qualified on both backends.
     case unsupportedFeatures(faceID: String, tags: [String])

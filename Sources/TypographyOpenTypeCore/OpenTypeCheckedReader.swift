@@ -124,7 +124,6 @@ package struct OpenTypeSFNT: Sendable {
         for i in sorted.indices.dropFirst() {
             try otRequire(sorted[i - 1].offset + sorted[i - 1].length <= sorted[i].offset, "overlapping OpenTypeSFNT tables")
         }
-        guard !records.contains(where: { $0.tag == "fvar" }) else { throw OpenTypeDecodeFailure.unsupported("variable instances") }
         guard let head = records.first(where: { $0.tag == "head" }), head.length >= 54,
               let maxp = records.first(where: { $0.tag == "maxp" }), maxp.length >= 6 else {
             throw OpenTypeDecodeFailure.invalid("missing/short head/maxp")

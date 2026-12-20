@@ -23,10 +23,65 @@ enum StaticTextError: Error, Equatable, Sendable {
     case invalidShapedRun, backendUnavailable
 }
 
+/// A named instance of a verified variable face, taken from that face's own `fvar`.
+/// Coordinates cover every axis, in `fvar` order; nothing is interpolated by request.
+struct VariationInstance: Hashable, Sendable {
+    struct Coordinate: Hashable, Sendable {
+        let tag: String
+        let value: Double
+    }
+    let coordinates: [Coordinate]
+    /// The instance's own PostScript name, when the face records one.
+    let postScriptName: String?
+    let weight: Int
+
+    func value(_ tag: String) -> Double? { coordinates.first { $0.tag == tag }?.value }
+    /// True when every coordinate equals its axis default.
+    func isDefault(of axes: [OpenTypeVariationAxis]) -> Bool {
+        zip(axes, coordinates).allSatisfy { $0.defaultValue == $1.value }
+    }
+}
+
 struct VerifiedStaticFace: Sendable {
     let identity: StaticFaceIdentity
     let bytes: Data
     let raw: StaticTextFontData
+    /// Set only for a variable face; backends then apply exactly these coordinates.
+    private(set) var instance: VariationInstance?
+
+    /// OS/2 x-height, withheld for a non-default instance whose `MVAR` varies `xhgt`
+    /// (IBM Plex Sans does): R0 does not apply `MVAR`.
+    var unvariedXHeight: Int? {
+        guard let instance, let variations = raw.variations, !instance.isDefault(of: variations.axes),
+              variations.variedMetricTags.contains("xhgt") else { return raw.xHeight }
+        return nil
+    }
+
+    /// Weight of what is drawn: the instance's `wght`, otherwise the face's OS/2 weight.
+    var effectiveWeight: Int { instance?.weight ?? identity.weight }
+
+    /// CT-T01J: the named instance with `wght` = `weight` whose other coordinates are all
+    /// axis defaults. Nil when the face is static or has no such instance.
+    func namedInstance(weight: Int) -> VerifiedStaticFace? {
+        guard let variations = raw.variations,
+              let w = variations.axes.firstIndex(where: { $0.tag == "wght" }) else { return nil }
+        let matches = variations.instances.filter { instance in
+            instance.coordinates.indices.allSatisfy { i in
+                i == w ? instance.coordinates[i] == Double(weight) : instance.coordinates[i] == variations.axes[i].defaultValue
+            }
+        }
+        guard matches.count == 1, let match = matches.first else { return nil }
+        // hhea line metrics are reported unvaried; a face whose MVAR varies them is not
+        // qualified away from its default instance.
+        let isDefault = zip(variations.axes, match.coordinates).allSatisfy { $0.defaultValue == $1 }
+        guard isDefault || variations.variedMetricTags.isDisjoint(with: ["hasc", "hdsc", "hlgp"]) else { return nil }
+        var copy = self
+        copy.instance = VariationInstance(
+            coordinates: zip(variations.axes, match.coordinates).map { .init(tag: $0.tag, value: $1) },
+            postScriptName: match.postScriptName, weight: weight)
+        return copy
+    }
+
     init(bytes: Data, expected: StaticFaceIdentity) throws {
         guard expected.sha256.utf8.count == 64,
               expected.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
@@ -102,6 +157,8 @@ struct RawPositionedTextGlyph {
 
 struct StaticShapedRun: Sendable {
     let face: StaticFaceIdentity
+    /// The applied named instance of a variable face.
+    let instance: VariationInstance?
     let backend: TextShapingBackend
     let text: String
     let sizePoints: Double
@@ -115,8 +172,10 @@ struct StaticShapedRun: Sendable {
 enum StaticTextShaper {
     static func shape(_ text: String, face: VerifiedStaticFace, parameters: TextRunParameters,
                       script: StaticTextScript) throws -> StaticShapedRun {
-        guard parameters.sizePoints <= 4096, parameters.weight == face.identity.weight,
-              parameters.slope == face.identity.slope, parameters.axes.isEmpty,
+        guard parameters.sizePoints <= 4096, parameters.weight == face.effectiveWeight,
+              parameters.slope == face.identity.slope,
+              parameters.axes.allSatisfy({ face.instance?.value($0.tag.rawValue) == $0.value }),
+              face.instance != nil || face.raw.variations == nil,
               StaticFeaturePolicy.unsupported(parameters.features, faceTags: face.raw.layoutFeatureTags).isEmpty,
               parameters.letterSpacingPoints == 0,
               text.utf16.count <= 1024 else { throw StaticTextError.unsupportedParameters }
@@ -172,8 +231,8 @@ enum StaticTextShaper {
                                        x: g.x, y: g.y, advanceX: g.advanceX, advanceY: g.advanceY)
         }
         let scale = size / Double(face.identity.unitsPerEm)
-        return StaticShapedRun(face: face.identity, backend: backend, text: text, sizePoints: size, glyphs: glyphs,
+        return StaticShapedRun(face: face.identity, instance: face.instance, backend: backend, text: text, sizePoints: size, glyphs: glyphs,
             width: width, ascender: Double(face.raw.ascender) * scale, descender: Double(face.raw.descender) * scale,
-            lineGap: Double(face.raw.lineGap) * scale, xHeight: face.raw.xHeight.map { Double($0) * scale })
+            lineGap: Double(face.raw.lineGap) * scale, xHeight: face.unvariedXHeight.map { Double($0) * scale })
     }
 }

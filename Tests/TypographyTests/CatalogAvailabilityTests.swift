@@ -47,6 +47,9 @@ struct QualifiedProjection: Sendable {
         "dd2c919ab9b6967bb665dd0359599683c3c61eabae7122a10c3fec8efac105ea": .init(
             fontsCommit: "eeec3d3bfc1b04a1316119268e320b91f231d8f6", catalogCommit: "3576d12a36bf21f71c040cc76f0ff9fbe98ce2c5",
             runtime: 5, sourceOnly: 144, catalogOnly: 0, fraktur: .sourceOnly),   // W24 (Swift-Fonts#26): no catalogOnly row left
+        "490697f53ec929dd9f67d587ad8a0434ddc4affbcbaa5660795a57a2e398a506": .init(
+            fontsCommit: "41f54acca8f43d5450592c1c0df9467772e0c4cf", catalogCommit: "2c59b951a2b29870a573bd828e5ab6e9f0383f6d",
+            runtime: 6, sourceOnly: 136, catalogOnly: 7, fraktur: .sourceOnly),   // Swift-Fonts#28 candidate: + ibm-plex-sans (variable)
     ]
 
     static var bundledProjectionURL: URL { FontLibrary.directory.appendingPathComponent("catalog-projection.json") }
@@ -186,8 +189,10 @@ enum ProjectionFixture {
             ? .catalogOnly(familyID: "unifrakturmaguntia") : .sourceOnly(familyID: "unifrakturmaguntia")
         #expect(observed == fraktur)
         #expect(publicFailure(resolver, .familyID("unifrakturmaguntia")) == fraktur)
-        // Runtime identities are the same in every qualified revision.
-        #expect(catalog.runtimeFamilies.map(\.entry.familyID.rawValue) ==
-                ["source-sans-3", "cascadia-mono", "ornaments.classic", "ornaments.historical", "ornaments.flourish"])
+        // The original runtime identities stay in every qualified revision; a candidate adds,
+        // never replaces (Swift-Fonts#28 adds ibm-plex-sans).
+        let original = ["source-sans-3", "cascadia-mono", "ornaments.classic", "ornaments.historical", "ornaments.flourish"]
+        let runtime = catalog.runtimeFamilies.map(\.entry.familyID.rawValue)
+        #expect(Array(runtime.filter(original.contains)) == original && runtime.count == expected.runtime)
     }
 }

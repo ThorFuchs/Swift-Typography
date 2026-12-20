@@ -115,8 +115,8 @@ private func failure(_ r: StaticFaceRequest, _ p: (any StaticFaceProvider)? = ni
         #expect(try failure(try request(q)) == .unknown(q))
     }
     // Known, but no runtime face and no path.
-    #expect(try failure(try request(.selector("sans.plex"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
-    #expect(try failure(try request(.familyID("ibm-plex-sans"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
+    #expect(try failure(try request(.selector("sans.geometric"))) == .unavailable(familyID: "montserrat", state: .sourceOnly))
+    #expect(try failure(try request(.familyID("montserrat"))) == .unavailable(familyID: "montserrat", state: .sourceOnly))
     // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
     // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     // Exact weight/slope only: no nearest cut, no synthetic italic or bold.
@@ -216,9 +216,13 @@ private func sourceSansFace(_ p: FontCatalogFaceProvider, _ faceID: String) -> P
         #expect(!StaticFaceSelector.isSafeRelativePath(unsafe))
     }
     #expect(StaticFaceSelector.isSafeRelativePath("SourceSans3/SourceSans3-Regular.otf"))
-    // A variable descriptor is never chosen for a static request.
+    // A descriptor that claims axes the file does not have is caught at the bytes (CT-T01J).
     let variable = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wght"]) } }
     #expect(try failure(try request(.selector("mono.default")), variable) ==
+            .invalidFaceBytes(faceID: "cascadia-mono/regular", .invalidIdentity))
+    // A variable descriptor without `wght` cannot serve a weight.
+    let widthOnly = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wdth"]) } }
+    #expect(try failure(try request(.selector("mono.default")), widthOnly) ==
             .unavailableStyle(familyID: "cascadia-mono", weight: 400, slope: .upright))
 }
 

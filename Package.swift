@@ -28,7 +28,7 @@ let package = Package(
         .library(name: "Typography", targets: ["Typography"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "4173189ef95056d3b37779f17cb385736a3fc991"), // Swift-Fonts main after W23 (projection bfa5e81d…, CT-F01 provider API); revision pin until a Fonts tag
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", revision: "41f54acca8f43d5450592c1c0df9467772e0c4cf"), // Swift-Fonts#28 candidate: IBM Plex Sans variable cut runtime-present (projection 490697f5…); draft only
         // Same major as Swift Math Engine 1.0.1; a range so consumers on later 5.x minors still resolve.
         // Swift Crypto only links on Linux.
         .package(url: "https://github.com/apple/swift-crypto.git", "5.2.0"..<"6.0.0"),

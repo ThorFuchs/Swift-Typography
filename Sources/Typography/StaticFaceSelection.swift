@@ -41,7 +41,7 @@ struct ProviderFaceDescriptor: Hashable, Sendable {
     /// Relative to the provider's validated resource root.
     let resourcePath: String
     let identity: StaticFaceIdentity
-    /// Variation axis tags. Non-empty means a variable face, which R0 never selects.
+    /// Variation axis tags. Non-empty means a variable face, selected only through a named instance (CT-T01J).
     let variationAxes: [String]
 
     init(faceID: String, resourcePath: String, identity: StaticFaceIdentity, variationAxes: [String] = []) {
@@ -152,21 +152,49 @@ enum StaticFaceSelector {
         let matches = family.faces.filter {
             $0.variationAxes.isEmpty && $0.identity.weight == p.weight && $0.identity.slope == p.slope
         }
-        guard let descriptor = matches.first else {
+        if let descriptor = matches.first {
+            // validate() already rejected duplicate static weight/slope pairs.
+            guard p.axes.isEmpty else {
+                throw .unsupportedAxes(faceID: descriptor.faceID, tags: p.axes.map(\.tag.rawValue))
+            }
+            let face = try verifiedFace(descriptor, in: family, from: provider)
+            return try selected(face, descriptor, family, request)
+        }
+        // CT-T01J: no static cut, so the one variable face of this slope may serve the
+        // weight through its own named instance; other axes stay at their defaults.
+        guard let descriptor = family.faces.first(where: {
+            !$0.variationAxes.isEmpty && $0.identity.slope == p.slope && $0.variationAxes.contains("wght")
+        }) else {
             throw .unavailableStyle(familyID: family.familyID, weight: p.weight, slope: p.slope)
         }
-        // validate() already rejected duplicate static weight/slope pairs.
-        guard p.axes.isEmpty else {
-            throw .unsupportedAxes(faceID: descriptor.faceID, tags: p.axes.map(\.tag.rawValue))
+        let file = try verifiedFace(descriptor, in: family, from: provider)
+        guard file.raw.variations?.axes.map(\.tag) == descriptor.variationAxes else {
+            throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity)
         }
+        guard let face = file.namedInstance(weight: p.weight) else {
+            throw .unavailableStyle(familyID: family.familyID, weight: p.weight, slope: p.slope)
+        }
+        let refused = p.axes.filter { face.instance?.value($0.tag.rawValue) != $0.value }
+        guard refused.isEmpty else {
+            throw .unsupportedAxes(faceID: descriptor.faceID, tags: refused.map(\.tag.rawValue))
+        }
+        return try selected(face, descriptor, family, request)
+    }
+
+    private static func verifiedFace(_ descriptor: ProviderFaceDescriptor, in family: ProviderFamily,
+                                     from provider: some StaticFaceProvider) throws(FaceSelectionFailure) -> VerifiedStaticFace {
         let bytes: Data
         do { bytes = try provider.bytes(of: descriptor, in: family) }
         catch { throw .unreadableFace(faceID: descriptor.faceID) }
-        let face: VerifiedStaticFace
-        do { face = try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
+        do { return try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
         catch let error as StaticTextError { throw .invalidFaceBytes(faceID: descriptor.faceID, error) }
         catch { throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity) }
+    }
+
+    private static func selected(_ face: VerifiedStaticFace, _ descriptor: ProviderFaceDescriptor, _ family: ProviderFamily,
+                                 _ request: StaticFaceRequest) throws(FaceSelectionFailure) -> SelectedStaticFace {
         // CT-T01H: features are checked against the verified face's own GSUB/GPOS lists.
+        let p = request.parameters
         let unsupported = StaticFeaturePolicy.unsupported(p.features, faceTags: face.raw.layoutFeatureTags)
         guard unsupported.isEmpty else { throw .unsupportedFeatures(faceID: descriptor.faceID, tags: unsupported) }
         return SelectedStaticFace(query: request.query, familyID: family.familyID,
@@ -224,6 +252,7 @@ enum StaticFaceSelector {
             throw .invalidProviderResult("selector answer without canonical selector")
         }
         var faceIDs = Set<String>(), paths = Set<String>(), styles = Set<String>()
+        var variableSlopes = Set<RequestedFontSlope>()
         for face in family.faces {
             guard !face.faceID.isEmpty, faceIDs.insert(face.faceID).inserted else {
                 throw .invalidProviderResult("duplicate or empty face ID \(face.faceID)")
@@ -234,6 +263,10 @@ enum StaticFaceSelector {
             if face.variationAxes.isEmpty {
                 guard styles.insert("\(face.identity.weight)/\(face.identity.slope)").inserted else {
                     throw .invalidProviderResult("ambiguous static style \(face.identity.weight) \(face.identity.slope)")
+                }
+            } else {
+                guard variableSlopes.insert(face.identity.slope).inserted else {
+                    throw .invalidProviderResult("ambiguous variable face for \(face.identity.slope)")
                 }
             }
         }

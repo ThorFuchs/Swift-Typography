@@ -20,6 +20,8 @@ package struct StaticTextFontData: Sendable {
     package let italic, oblique: Bool
     /// Feature tags listed in the GSUB and GPOS FeatureLists (any script/language).
     package let layoutFeatureTags: Set<String>
+    /// `fvar` axes and named instances; nil for a static face.
+    package let variations: OpenTypeVariations?
     private let cmap: OpenTypeCmap
     private let horizontal: OpenTypeCheckedReader
     private let metricCount: Int
@@ -61,6 +63,10 @@ package struct StaticTextFontData: Sendable {
             tags.formUnion(try Self.featureTags(OpenTypeCheckedReader(bytes: try sfnt.table(tag))))
         }
         layoutFeatureTags = tags
+        variations = sfnt.tables.contains(where: { $0.tag == "fvar" })
+            ? try OpenTypeVariations(fvar: try sfnt.table("fvar"),
+                                     mvar: sfnt.tables.contains(where: { $0.tag == "MVAR" }) ? try sfnt.table("MVAR") : nil,
+                                     names: names) : nil
     }
 
     /// GSUB/GPOS header → FeatureList → FeatureRecord tags. Bounded and checked.

@@ -68,6 +68,10 @@ extension StaticTextShaper {
     }
 }
 
+private enum CoreTextTag {
+    static func tagNumber(_ tag: String) -> UInt32 { tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) } }
+}
+
 /// This exact-byte verification is shared by shaping and outline extraction.
 /// The caller uses the returned font synchronously; it is never registered.
 func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
@@ -78,11 +82,33 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CT
           let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
         throw StaticTextError.invalidIdentity
     }
-    let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
-    guard CTFontCopyPostScriptName(font) as String == expected.postScriptName,
+    // CT-T01J: a variable face is only ever drawn at its explicit named instance; every
+    // axis is set, and the font CoreText returns must report exactly those coordinates.
+    guard (face.raw.variations == nil) == (face.instance == nil) else { throw StaticTextError.unsupportedParameters }
+    let font: CTFont
+    if let instance = face.instance {
+        let variation = Dictionary(uniqueKeysWithValues: instance.coordinates.map {
+            (NSNumber(value: CoreTextTag.tagNumber($0.tag)), NSNumber(value: $0.value))
+        })
+        let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor,
+            [kCTFontVariationAttribute: variation as NSDictionary] as CFDictionary)
+        font = CTFontCreateWithFontDescriptor(varied, size, nil)
+    } else {
+        font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+    let names = [expected.postScriptName, face.instance?.postScriptName].compactMap { $0 }
+    guard names.contains(CTFontCopyPostScriptName(font) as String),
           Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
-          CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity,
-          (CTFontCopyVariation(font).map { CFDictionaryGetCount($0) } ?? 0) == 0 else {
+          CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity else {
+        throw StaticTextError.substitutedFace
+    }
+    let applied = (CTFontCopyVariation(font) as NSDictionary?) as? [NSNumber: NSNumber] ?? [:]
+    if let instance = face.instance, let axes = face.raw.variations?.axes {
+        for (axis, coordinate) in zip(axes, instance.coordinates) {
+            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue) == coordinate.value
+            else { throw StaticTextError.substitutedFace }
+        }
+    } else if !applied.isEmpty {
         throw StaticTextError.substitutedFace
     }
     // Verify actual outline, mapping, metrics and layout table bytes against

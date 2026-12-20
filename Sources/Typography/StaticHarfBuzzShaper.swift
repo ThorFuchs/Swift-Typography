@@ -32,6 +32,13 @@ extension StaticTextShaper {
             defer { hb_font_destroy(font) }
             hb_ot_font_set_funcs(font)
             hb_font_set_scale(font, Int32(expected.unitsPerEm), Int32(expected.unitsPerEm))
+            // CT-T01J: every axis of a named instance is set explicitly (HVAR/gvar/GPOS deltas).
+            if let instance = face.instance {
+                var variations = instance.coordinates.map {
+                    hb_variation_t(tag: $0.tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }, value: Float($0.value))
+                }
+                variations.withUnsafeMutableBufferPointer { hb_font_set_variations(font, $0.baseAddress, UInt32($0.count)) }
+            }
             guard let buffer = hb_buffer_create() else { throw StaticTextError.backendUnavailable }
             defer { hb_buffer_destroy(buffer) }
             let units = Array(text.utf16)
@@ -87,8 +94,24 @@ func withVerifiedFreeTypeFace<T>(_ face: VerifiedStaticFace,
               Int(ft.pointee.num_glyphs) == expected.glyphCount,
               Int(ft.pointee.units_per_EM) == expected.unitsPerEm,
               ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_SCALABLE) != 0,
-              ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_MULTIPLE_MASTERS) == 0,
+              (ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_MULTIPLE_MASTERS) != 0) == (face.raw.variations != nil),
               FT_Select_Charmap(ft, FT_ENCODING_UNICODE) == 0 else { throw StaticTextError.invalidIdentity }
+        if let variations = face.raw.variations {
+            // CT-T01J: a variable face is only ever used at an explicit named instance.
+            guard let instance = face.instance, instance.coordinates.count == variations.axes.count
+            else { throw StaticTextError.unsupportedParameters }
+            var mm: UnsafeMutablePointer<FT_MM_Var>?
+            guard FT_Get_MM_Var(ft, &mm) == 0, let mm else { throw StaticTextError.invalidIdentity }
+            defer { FT_Done_MM_Var(library, mm) }
+            guard Int(mm.pointee.num_axis) == variations.axes.count,
+                  (0..<variations.axes.count).allSatisfy({ i in
+                      let tag = mm.pointee.axis[i].tag
+                      return tag == variations.axes[i].tag.utf8.reduce(FT_ULong(0)) { ($0 << 8) | FT_ULong($1) }
+                  }) else { throw StaticTextError.invalidIdentity }
+            var coordinates = instance.coordinates.map { FT_Fixed(($0.value * 65536).rounded()) }
+            guard FT_Set_Var_Design_Coordinates(ft, FT_UInt(coordinates.count), &coordinates) == 0
+            else { throw StaticTextError.backendUnavailable }
+        }
         return try body(ft, bytes)
     }
 }

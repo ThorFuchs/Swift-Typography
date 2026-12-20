@@ -49,7 +49,7 @@ private let galleryScalars: [UInt32] = [0x41, 0x67, 0xE4, 0x3B1, 0x30, 0x4F, 0x3
             .identityNotInFamily(familyID: "source-sans-3", sha256: String(repeating: "0", count: 64), faceIndex: 0))
     #expect(failure(.selector("sans.source"), sourceSansRegular.uppercased()) == .invalidIdentity(sourceSansRegular.uppercased()))
     #expect(failure(.selector("sans.nope"), sourceSansRegular) == .selection(.unknown(.selector("sans.nope"))))
-    #expect(failure(.selector("sans.plex"), sourceSansRegular) == .selection(.sourceOnly(familyID: "ibm-plex-sans")))
+    #expect(failure(.selector("sans.geometric"), sourceSansRegular) == .selection(.sourceOnly(familyID: "montserrat")))
     #expect(failure(.familyID("ornaments.classic"), sourceSansRegular) ==
             .selection(.unsupportedResourceKind(familyID: "ornaments.classic", requested: .text, actual: .unicodeOrnament)))
 }
