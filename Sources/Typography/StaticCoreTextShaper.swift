@@ -29,6 +29,12 @@ extension StaticTextShaper {
         if script == .latin {
             attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = script.language
         }
+        // CT-T01H: CoreText ignores an OpenType `kern` = 0 feature setting (Source Sans 3
+        // A/V kept its full GPOS pair value of -14 units on Xcode 27.2 CI). A kern attribute
+        // of 0 is CoreText's documented switch for "no kerning at all", so kern=0 uses it.
+        if features.contains(where: { $0.tag.rawValue == "kern" && $0.value == 0 }) {
+            attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = 0.0 as CGFloat
+        }
         let attributed = NSAttributedString(string: text, attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)
         let runs = CTLineGetGlyphRuns(line) as NSArray
