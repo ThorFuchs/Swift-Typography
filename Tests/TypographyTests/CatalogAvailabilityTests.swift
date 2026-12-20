@@ -43,7 +43,7 @@ struct QualifiedProjection: Sendable {
             runtime: 5, sourceOnly: 137, catalogOnly: 7, fraktur: .sourceOnly),   // W22 main
         "bfa5e81dd56a8c0ed726f9a96486b3719efc4ca47f372d8cd1092b13dca38a37": .init(
             fontsCommit: "9bebde2fd1b1f3067997d1c55a6e8a11aeac997b", catalogCommit: "6d96a3b469caa506ffcbc41188710e6172b652b0",
-            runtime: 5, sourceOnly: 137, catalogOnly: 7, fraktur: .sourceOnly),   // W23 (Swift-Fonts#25)
+            runtime: 5, sourceOnly: 137, catalogOnly: 7, fraktur: .sourceOnly),   // W23 (Swift-Fonts#25); same file on Fonts main 4173189
         "dd2c919ab9b6967bb665dd0359599683c3c61eabae7122a10c3fec8efac105ea": .init(
             fontsCommit: "eeec3d3bfc1b04a1316119268e320b91f231d8f6", catalogCommit: "3576d12a36bf21f71c040cc76f0ff9fbe98ce2c5",
             runtime: 5, sourceOnly: 144, catalogOnly: 0, fraktur: .sourceOnly),   // W24 (Swift-Fonts#26): no catalogOnly row left
