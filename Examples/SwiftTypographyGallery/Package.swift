@@ -31,7 +31,7 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: products,
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", revision: "7fe48085dbe58ac7c3d7dd234bb8845872b357ac"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", revision: "159959fc514b870ffee1eab517b9e9625774c033"),
         .package(url: "https://github.com/ThorFuchs/Swift-Typography.git", revision: "c12443159e6b4c0c9ab9245833a8816daa023a82"),
         .package(url: "https://github.com/ThorFuchs/Swift-DiagramKit.git", .upToNextMinor(from: "0.3.1")),
     ],
