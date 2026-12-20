@@ -1,0 +1,75 @@
+{
+  "originHash" : "e90222023fe98ea392d85a35fd870d0f673174da1590d1c7b9bc0eeb9a2dbdc5",
+  "pins" : [
+    {
+      "identity" : "swift-asn1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-asn1.git",
+      "state" : {
+        "revision" : "298eca20ac3bff311aea140d21ee221f1cc04460",
+        "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "swift-color",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-Color.git",
+      "state" : {
+        "revision" : "ecd39842dc2a859a720fcafe2ed3c910b4c0d585",
+        "version" : "0.1.1"
+      }
+    },
+    {
+      "identity" : "swift-crypto",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-crypto.git",
+      "state" : {
+        "revision" : "df01f95c89b1e93435419ed15ffd51c9d98293db",
+        "version" : "5.4.0"
+      }
+    },
+    {
+      "identity" : "swift-designtokens",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-DesignTokens.git",
+      "state" : {
+        "revision" : "19b8b755a4798510e8ba2df0f8a740abc84860df",
+        "version" : "0.2.1"
+      }
+    },
+    {
+      "identity" : "swift-diagramkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-DiagramKit.git",
+      "state" : {
+        "revision" : "31e3d56558094a4079643c2fd839eb918867f8e9",
+        "version" : "0.3.1"
+      }
+    },
+    {
+      "identity" : "swift-fonts",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-Fonts.git",
+      "state" : {
+        "revision" : "3c2d246cff87caad35979d9c962cec0496116b85"
+      }
+    },
+    {
+      "identity" : "swift-typography",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-Typography.git",
+      "state" : {
+        "revision" : "c12443159e6b4c0c9ab9245833a8816daa023a82"
+      }
+    },
+    {
+      "identity" : "swift-typography-graphics",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-Typography-Graphics.git",
+      "state" : {
+        "revision" : "7fe48085dbe58ac7c3d7dd234bb8845872b357ac"
+      }
+    }
+  ],
+  "version" : 3
+}
