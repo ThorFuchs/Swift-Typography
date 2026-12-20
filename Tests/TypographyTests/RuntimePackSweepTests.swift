@@ -38,6 +38,8 @@ struct SweepRow: Codable, Sendable {
                 } catch {
                     switch error {
                     case .unavailableStyle: break
+                    // Faces sharing weight and slope are reached by name below.
+                    case .ambiguousStyle: row.refusals["ambiguousStyle", default: 0] += 1
                     // R0 bounds a face at 16 MiB; the two large bitmap/SVG emoji cuts exceed it.
                     case .invalidFaceBytes(_, .unsupportedFace): row.refusals["unsupportedFace", default: 0] += 1
                     default: row.errors.append("resolve \(weight)\(slope): \(error)")
@@ -66,6 +68,27 @@ struct SweepRow: Codable, Sendable {
                 }
             }
         }
+        // Families whose faces share a weight and slope: every face by its name.
+        if row.refusals["ambiguousStyle"] != nil || family.faces.contains(where: { $0.faceIndex > 0 }) {
+            for descriptor in family.faces {
+                let name = String(descriptor.faceID.rawValue.dropFirst(family.entry.familyID.rawValue.count + 1))
+                let request = try FaceRequest(.familyID(family.entry.familyID.rawValue), size: 12, resourceKind: kind, face: name)
+                do {
+                    let resolved = try resolver.resolve(request)
+                    #expect(resolved.faceID == descriptor.faceID.rawValue && resolved.weight == descriptor.weight)
+                    row.resolved.append("face:\(name)")
+                } catch {
+                    if case .invalidFaceBytes(_, .unsupportedFace) = error { row.refusals["unsupportedFace", default: 0] += 1 }
+                    else { row.errors.append("resolve face \(name): \(error)") }
+                    continue
+                }
+                do { _ = try resolver.measure("Hamburgefonstiv", script: .latin, with: request); row.measured += 1 }
+                catch {
+                    if case .missingGlyph = error { row.refusals["missingGlyph", default: 0] += 1 }
+                    else { row.errors.append("measure face \(name): \(error)") }
+                }
+            }
+        }
         if row.resolved.isEmpty && row.refusals.isEmpty { row.errors.append("no weight/slope resolves") }
         rows.append(row)
     }
@@ -80,10 +103,34 @@ struct SweepRow: Codable, Sendable {
         .map { ($0.familyID, $0.refusals.keys.sorted()) })
     let unsupported = refused.filter { $0.value.contains("unsupportedFace") }.keys.sorted()
     let color = refused.filter { $0.value.contains("colorGlyphTables") }.keys.sorted()
-    #expect(unsupported == ["fluent-flat", "noto-3d-emoji"], "\(unsupported)")
+    #expect(unsupported == ["adobe-source-han-sans", "fluent-flat", "noto-3d-emoji"], "\(unsupported)")
+    let ambiguous = refused.filter { $0.value.contains("ambiguousStyle") }.keys.sorted()
+    #expect(ambiguous == ["adobe-source-han-sans", "compagnon", "eb-garamond-initials", "graffiti-treat"], "\(ambiguous)")
     #expect(color == ["bubblez-graffiti"], "\(color)")   // the emoji faces have no "H" probe glyph
-    #expect(rows.filter { $0.resolved.isEmpty }.map(\.familyID).sorted() == ["fluent-flat", "noto-3d-emoji"])
+    #expect(rows.filter { $0.resolved.isEmpty }.map(\.familyID).sorted() == ["adobe-source-han-sans", "fluent-flat", "noto-3d-emoji"])
     for row in rows where !row.errors.isEmpty {
         Issue.record("\(row.familyID): \(row.errors.prefix(3).joined(separator: "; "))")
     }
+}
+
+@Test func namedFacesSelectExactlyAndStyleRequestsAmongThemAreRefused() throws {
+    let resolver = try FaceResolver.bundled()
+    let front = try resolver.resolve(try FaceRequest(.selector("graffiti.angular"), size: 12, face: "graffititreatfront-regular"))
+    #expect(front.faceID == "graffiti-treat/graffititreatfront-regular" && front.postScriptName == "GraffitiTreatFront-Regular")
+    // Named: weight and slope are the face's own, whatever the request carried.
+    let bold = try resolver.resolve(try FaceRequest(.familyID("compagnon"), weight: 100, slope: .italic, size: 12,
+                                                    face: "compagnon-bold"))
+    #expect(bold.faceID == "compagnon/compagnon-bold" && bold.weight == 700 && bold.slope == .upright)
+    #expect(throws: FaceSelectionError.unknownFace(familyID: "graffiti-treat", face: "graffititreatside-regular")) {
+        try resolver.resolve(try FaceRequest(.selector("graffiti.angular"), size: 12, face: "graffititreatside-regular"))
+    }
+    #expect(throws: FaceSelectionError.ambiguousStyle(familyID: "graffiti-treat", weight: 400, slope: .upright,
+            faces: ["graffititreat-regular", "graffititreatback-regular", "graffititreatfront-regular"])) {
+        try resolver.resolve(try FaceRequest(.selector("graffiti.angular"), size: 12))
+    }
+    #expect(throws: FaceRequestError.invalidFace("Front")) { try FaceRequest(.selector("graffiti.angular"), size: 12, face: "Front") }
+    // Codable round trip keeps the face name.
+    let request = try FaceRequest(.familyID("compagnon"), size: 12, face: "compagnon-roman")
+    let decoded = try JSONDecoder().decode(FaceRequest.self, from: JSONEncoder().encode(request))
+    #expect(decoded == request && decoded.face == "compagnon-roman")
 }
