@@ -100,11 +100,12 @@ struct VerifiedStaticFace: Sendable {
               (1...65535).contains(expected.glyphCount), (1...1000).contains(expected.weight) else {
             throw StaticTextError.invalidIdentity
         }
-        guard expected.faceIndex == 0, !bytes.isEmpty, bytes.count <= OpenTypeDecodeLimits.maximumFontBytes else {
+        guard expected.faceIndex < UInt32(OpenTypeDecodeLimits.maximumCollectionFaces), !bytes.isEmpty,
+              bytes.count <= OpenTypeDecodeLimits.maximumFontBytes else {
             throw StaticTextError.unsupportedFace
         }
         guard Digest.hex(Digest.sha256(bytes)) == expected.sha256 else { throw StaticTextError.changedBytes }
-        let raw = try StaticTextFontData(bytes: Array(bytes))
+        let raw = try StaticTextFontData(bytes: Array(bytes), faceIndex: Int(expected.faceIndex))
         let slope: RequestedFontSlope = raw.italic ? .italic : raw.oblique ? .oblique : .upright
         guard raw.sfnt.unitsPerEm == expected.unitsPerEm, raw.sfnt.glyphCount == expected.glyphCount,
               raw.weight == expected.weight, slope == expected.slope else { throw StaticTextError.invalidIdentity }

@@ -76,11 +76,16 @@ private enum CoreTextTag {
 /// The caller uses the returned font synchronously; it is never registered.
 func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
     let expected = face.identity
-    guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
-          graphics.postScriptName as String? == expected.postScriptName,
-          graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount,
-          let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
-        throw StaticTextError.invalidIdentity
+    // A collection yields one descriptor per face, in collection order; a single font one.
+    let descriptors = (CTFontManagerCreateFontDescriptorsFromData(face.bytes as CFData) as? [CTFontDescriptor]) ?? []
+    guard Int(expected.faceIndex) < descriptors.count else { throw StaticTextError.invalidIdentity }
+    let descriptor = descriptors[Int(expected.faceIndex)]
+    if expected.faceIndex == 0, face.bytes.prefix(4) != Data("ttcf".utf8) {
+        guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
+              graphics.postScriptName as String? == expected.postScriptName,
+              graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount else {
+            throw StaticTextError.invalidIdentity
+        }
     }
     // CT-T01J: a variable face is only ever drawn at its explicit named instance; every
     // axis is set, and the font CoreText returns must report exactly those coordinates.

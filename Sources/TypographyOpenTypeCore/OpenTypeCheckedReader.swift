@@ -33,7 +33,12 @@ func otMultiply(_ a: Int, _ b: Int) throws -> Int {
     return v
 }
 package struct OpenTypeDecodeLimits: Sendable {
-    package static let maximumFontBytes = 16 * 1024 * 1024
+    /// Upper bound for one font file or collection. The largest custodied R1 file is the
+    /// 35.6 MB Noto 3D emoji cut; 64 MiB keeps every catalogue file in range while still
+    /// refusing unbounded input. Table-level budgets are unchanged.
+    package static let maximumFontBytes = 64 * 1024 * 1024
+    /// Faces in one TrueType/OpenType collection.
+    package static let maximumCollectionFaces = 256
     package let entries: Int
     package init(entries: Int = 100_000) { self.entries = entries }
 }
@@ -92,28 +97,47 @@ package struct OpenTypeSFNTTable: Encodable, Sendable {
     package let offset, length: Int
     package let checksum: UInt32
 }
-/// Static single-face envelope. Full font conformance, checksum and outline validation are deferred.
-/// No MATH-table requirement or math-specific byte budget. Not an admission authority.
+/// One face's table directory: a single OTTO/TrueType font, or face `faceIndex` of a
+/// TrueType/OpenType collection (`ttcf`, whose faces may share tables). Full font
+/// conformance, checksum and outline validation are deferred. No MATH-table requirement
+/// or math-specific byte budget. Not an admission authority.
 package struct OpenTypeSFNT: Sendable {
     package let bytes: [UInt8]
     package let tables: [OpenTypeSFNTTable]
     package let unitsPerEm, glyphCount: Int
     package let outlineFormat: String
-    package init(bytes: [UInt8]) throws {
+    package init(bytes: [UInt8], faceIndex: Int = 0) throws {
         guard bytes.count <= OpenTypeDecodeLimits.maximumFontBytes else { throw OpenTypeDecodeFailure.budget("font bytes") }
-        let r = OpenTypeCheckedReader(bytes: bytes), version = try r.u32(0)
-        guard version == 0x4F54544F || version == 0x00010000 else {
-            throw OpenTypeDecodeFailure.unsupported("only static single-face OTTO/TrueType; TTC/WOFF deferred")
+        let r = OpenTypeCheckedReader(bytes: bytes)
+        var start = 0, headerEnd = 0
+        if try r.u32(0) == 0x74746366 {  // "ttcf"
+            let major = try r.u16(4), faces = try r.u32(8)
+            try otRequire(major == 1 || major == 2, "collection version")
+            try otRequire((1...OpenTypeDecodeLimits.maximumCollectionFaces).contains(faces), "collection face count")
+            headerEnd = try otAdd(12, otMultiply(faces, 4)); try r.span(0, headerEnd)
+            guard (0..<faces).contains(faceIndex) else { throw OpenTypeDecodeFailure.invalid("collection face index") }
+            start = try r.u32(12 + 4 * faceIndex)
+            try otRequire(start >= headerEnd && start % 4 == 0, "collection face offset")
+        } else {
+            try otRequire(faceIndex == 0, "face index of a single font")
         }
-        let count = try r.u16(4)
+        let version = try r.u32(start)
+        guard version == 0x4F54544F || version == 0x00010000 else {
+            throw OpenTypeDecodeFailure.unsupported("only OTTO/TrueType faces; WOFF deferred")
+        }
+        let count = try r.u16(start + 4)
         try otRequire((1...256).contains(count), "OpenTypeSFNT table count")
-        let directoryEnd = try otAdd(12, otMultiply(count, 16)); try r.span(0, directoryEnd)
+        let directoryEnd = try otAdd(start + 12, otMultiply(count, 16)); try r.span(start, directoryEnd - start)
         var records: [OpenTypeSFNTTable] = [], previous = -1
         for i in 0..<count {
-            let p = 12 + 16 * i, tag = try r.u32(p)
+            let p = start + 12 + 16 * i, tag = try r.u32(p)
             try otRequire(tag > previous, "duplicate/unsorted OpenTypeSFNT tags"); previous = tag
             let offset = try r.u32(p + 8), length = try r.u32(p + 12)
-            try otRequire(offset >= directoryEnd && offset % 4 == 0, "OpenTypeSFNT offset/alignment")
+            // Collection tables lie outside the header and this face's directory, and may be
+            // shared with other faces; a single font's tables follow its directory.
+            let outsideDirectory = start == 0 ? offset >= directoryEnd
+                : offset >= headerEnd && (offset >= directoryEnd || offset + max(length, 1) <= start)
+            try otRequire(outsideDirectory && offset % 4 == 0, "OpenTypeSFNT offset/alignment")
             try r.span(offset, length)
             let raw = Array(bytes[p..<(p + 4)])
             try otRequire(raw.allSatisfy { (32...126).contains($0) }, "OpenTypeSFNT tag encoding")

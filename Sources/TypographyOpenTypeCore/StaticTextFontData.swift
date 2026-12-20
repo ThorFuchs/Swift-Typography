@@ -26,8 +26,8 @@ package struct StaticTextFontData: Sendable {
     private let horizontal: OpenTypeCheckedReader
     private let metricCount: Int
 
-    package init(bytes: [UInt8]) throws {
-        let sfnt = try OpenTypeSFNT(bytes: bytes)
+    package init(bytes: [UInt8], faceIndex: Int = 0) throws {
+        let sfnt = try OpenTypeSFNT(bytes: bytes, faceIndex: faceIndex)
         guard ["CFF", "glyf"].contains(sfnt.outlineFormat) else {
             throw OpenTypeDecodeFailure.unsupported("static CFF or TrueType outlines required")
         }
