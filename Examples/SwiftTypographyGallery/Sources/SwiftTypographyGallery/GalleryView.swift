@@ -6,50 +6,6 @@ import UniformTypeIdentifiers
 import Typography
 #if canImport(AppKit)
 import AppKit
-
-/// The native specimen for the selected face and study, or the reason it cannot be drawn.
-struct SpecimenSection: View {
-    let selector: String
-    let slope: FontSlope
-    let selection: GallerySelection
-
-    var body: some View {
-        let result = Self.render(selector: selector, slope: slope, selection: selection)
-        Section("Specimen") {
-            switch result {
-            case .success(let specimen):
-                LabeledContent("Face", value: specimen.face.title)
-                LabeledContent("Identity", value: "\(specimen.face.faceID) · \(specimen.face.sha256.prefix(12))…")
-                #if canImport(AppKit)
-                if let image = NSImage(data: specimen.pdf) {
-                    Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 520)
-                }
-                #endif
-                DisclosureGroup("Request") {
-                    Text(specimen.request).font(.caption.monospaced()).textSelection(.enabled)
-                }
-            case .failure(let error):
-                Text("Not drawn: \(String(describing: error))").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    struct Specimen { let face: GalleryFace; let request: String; let pdf: Data }
-
-    static func render(selector: String, slope: FontSlope, selection: GallerySelection) -> Result<Specimen, any Error> {
-        Result {
-            let resolver = try FaceResolver.bundled()
-            let face = try GalleryFace.resolve(selector: selector, slope: slope, resolver: resolver)
-            let request = try selection.request(for: face)
-            #if canImport(CoreGraphics) && canImport(CoreText)
-            let pdf = try GallerySpecimenRenderer(resolver: resolver).artwork(request).pdf
-            #else
-            let pdf = Data()
-            #endif
-            return Specimen(face: face, request: request, pdf: pdf)
-        }
-    }
-}
 #endif
 
 /// Font first: choose a family from the working catalogue, then an exact face and a projection.
