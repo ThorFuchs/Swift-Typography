@@ -1,4 +1,4 @@
-module CFreeType [system] {
+module CTypographyFreeType [system] {
     header "shim.h"
     link "freetype"
     export *
