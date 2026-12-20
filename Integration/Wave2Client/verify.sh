@@ -15,6 +15,8 @@ scratch="$(mktemp -d)"
 cache="$(mktemp -d)"
 rm -rf "$out"; mkdir -p "$out"
 trap 'rm -rf "$scratch" "$cache"' EXIT
+# On failure, show the end of whichever log the failing step wrote (CI has no other view).
+trap 'rc=$?; for f in "$out"/*.log; do [ -s "$f" ] && { echo "--- $f"; tail -n 60 "$f"; }; done >&2; exit $rc' ERR
 swift --version > "$out/toolchain.txt" 2>&1
 rm -f Package.resolved
 spm=(--scratch-path "$scratch" --cache-path "$cache" --disable-dependency-cache)
