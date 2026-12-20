@@ -32,7 +32,8 @@ import Typography
     #expect(failure(try FaceRequest(.selector("sans.nope"), size: 12)) == .unknown(.selector("sans.nope")))
     #expect(failure(try FaceRequest(.familyID("Source Sans 3"), size: 12)) == .unknown(.familyID("Source Sans 3")))
     #expect(failure(try FaceRequest(.selector("sans.plex"), size: 12)) == .sourceOnly(familyID: "ibm-plex-sans"))
-    #expect(failure(try FaceRequest(.selector("blackletter.fraktur"), size: 12)) == .catalogOnly(familyID: "unifrakturmaguntia"))
+    // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
+    // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     #expect(failure(try FaceRequest(.selector("sans.source"), weight: 500, slope: .italic, size: 12)) ==
             .unavailableStyle(familyID: "source-sans-3", weight: 500, slope: .italic))
     #expect(failure(try FaceRequest(.selector("mono.default"), weight: 700, size: 12)) ==

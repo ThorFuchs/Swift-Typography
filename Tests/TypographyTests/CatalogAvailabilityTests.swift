@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+// Availability is a property of one concrete Swift-Fonts projection, not of the catalogue
+// revision string: `R1-VENDOR-R0` names three projections with different availability
+// (Swift-Typography#22, Swift-Fonts#8). Two kinds of evidence, kept apart:
+//
+// * Controlled fixtures: the bundled projection with synthetic families and forced
+//   states added in memory. They pin the typed outcomes (unknown, catalogOnly,
+//   sourceOnly, wrong kind, unsupported cut, exact face) independently of category work
+//   in Swift-Fonts.
+// * The real bundled projection, identified by its file digest. Each qualified digest
+//   has its expected counts and the state of `blackletter.fraktur`. An unqualified
+//   digest fails with the observed values, so moving the Swift-Fonts pin is a deliberate
+//   test update, never a silent acceptance of whichever state appears.
+import Foundation
+import Fonts
+import Testing
+@testable import Typography
+import TypographyDigest
+
+/// A qualified Swift-Fonts projection: what the bundled `catalog-projection.json` must say.
+struct QualifiedProjection: Sendable {
+    let fontsCommit: String
+    let catalogCommit: String
+    let runtime: Int, sourceOnly: Int, catalogOnly: Int
+    /// `blackletter.fraktur` / `unifrakturmaguntia`.
+    let fraktur: ProviderAvailability
+
+    enum ProviderAvailability: String, Sendable { case catalogOnly, sourceOnly }
+
+    /// Keyed by SHA-256 of the projection file.
+    static let known: [String: QualifiedProjection] = [
+        "8a283a5cacb792c87a6ac0e07ec8b846ef0678f286424d382a864bc24de5218e": .init(
+            fontsCommit: "3c2d246cff87caad35979d9c962cec0496116b85", catalogCommit: "1596d6f5b09612328fab4e9645de18bae17cd426",
+            runtime: 5, sourceOnly: 67, catalogOnly: 77, fraktur: .catalogOnly),
+        "634f1e04db45eac4b12d768d0cd7380625af1c5faa1724256e572ca716ffb3b9": .init(
+            fontsCommit: "53f29aef6d76ce77dd9ea4858748b699fa61bdfc", catalogCommit: "a4f741a3428c8ba9ad45f51a83100c1390039a62",
+            runtime: 5, sourceOnly: 125, catalogOnly: 19, fraktur: .sourceOnly),
+        "a91a6bb8cf885a91a40fe1465267e69d666992e4997af8bdb44356af5ae6df4c": .init(
+            fontsCommit: "8411d3c42b4a4a24a0cdb879efcce0281dc8e20c", catalogCommit: "49a17f4f2601bcc36b8e88850b3eb9649c833251",
+            runtime: 5, sourceOnly: 129, catalogOnly: 15, fraktur: .sourceOnly),
+    ]
+
+    static var bundledProjectionURL: URL { FontLibrary.directory.appendingPathComponent("catalog-projection.json") }
+
+    static func digest(of data: Data) -> String { Digest.hex(Digest.sha256(data)) }
+}
+
+/// The bundled projection plus controlled rows, decoded by the real `FontCatalog`.
+enum ProjectionFixture {
+    /// - Parameter states: family ID → forced state (`catalogOnly` or `sourceOnly`).
+    static func catalog(forcing states: [String: String] = [:]) throws -> FontCatalog {
+        let data = try Data(contentsOf: QualifiedProjection.bundledProjectionURL)
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var families = try #require(object["families"] as? [[String: Any]])
+        for index in families.indices {
+            guard let id = families[index]["familyID"] as? String, let state = states[id] else { continue }
+            families[index]["state"] = state
+            families[index].removeValue(forKey: "runtime")
+        }
+        func synthetic(_ id: String, _ selector: String, _ state: String) -> [String: Any] {
+            ["familyID": id, "selector": selector, "displayName": id, "category": "fixture",
+             "resourceKind": "text", "designStatus": "FIXTURE", "state": state]
+        }
+        families.append(synthetic("fixture-catalog-only", "fixture.catalog-only", "catalogOnly"))
+        families.append(synthetic("fixture-source-only", "fixture.source-only", "sourceOnly"))
+        object["families"] = families
+        return try FontCatalog(projection: JSONSerialization.data(withJSONObject: object), root: FontLibrary.directory)
+    }
+}
+
+@Suite struct CatalogAvailabilityTests {
+    func publicFailure(_ resolver: FaceResolver, _ query: FontQuery, weight: Int = 400, slope: FontSlope = .upright,
+                       kind: FontResourceKind = .text) -> FaceSelectionError? {
+        guard let request = try? FaceRequest(query, weight: weight, slope: slope, size: 12, resourceKind: kind) else {
+            Issue.record("invalid request"); return nil
+        }
+        do { _ = try resolver.resolve(request); return nil } catch { return error }
+    }
+
+    func selectionFailure(_ catalog: FontCatalog, _ query: FaceQuery) throws -> FaceSelectionFailure? {
+        let request = StaticFaceRequest(query, parameters: try TextRunParameters(weight: 400, slope: .upright, size: 12,
+                                                                               unit: .point, axes: [], features: []))
+        do { _ = try StaticFaceSelector.select(request, from: FontCatalogFaceProvider(catalog: catalog)); return nil }
+        catch let error as FaceSelectionFailure { return error }
+    }
+
+    /// Every typed outcome, by selector and by family ID, on controlled rows.
+    @Test func controlledFixtureKeepsEveryOutcomeDistinct() throws {
+        let resolver = FaceResolver(catalog: try ProjectionFixture.catalog())
+        #expect(publicFailure(resolver, .selector("fixture.nope")) == .unknown(.selector("fixture.nope")))
+        #expect(publicFailure(resolver, .familyID("fixture.catalog-only")) == .unknown(.familyID("fixture.catalog-only")),
+                "a selector is never read as a family ID")
+        for query in [FontQuery.selector("fixture.catalog-only"), .familyID("fixture-catalog-only")] {
+            #expect(publicFailure(resolver, query) == .catalogOnly(familyID: "fixture-catalog-only"))
+        }
+        for query in [FontQuery.selector("fixture.source-only"), .familyID("fixture-source-only")] {
+            #expect(publicFailure(resolver, query) == .sourceOnly(familyID: "fixture-source-only"))
+        }
+        #expect(publicFailure(resolver, .familyID("ornaments.classic")) ==
+                .unsupportedResourceKind(familyID: "ornaments.classic", requested: .text, actual: .unicodeOrnament))
+        #expect(publicFailure(resolver, .selector("sans.source"), weight: 500, slope: .italic) ==
+                .unavailableStyle(familyID: "source-sans-3", weight: 500, slope: .italic))
+        let exact = try resolver.resolve(FaceRequest(.selector("sans.source"), size: 12))
+        #expect(exact.faceID == "source-sans-3/regular")
+        #expect(exact.sha256 == "08df266400933d3178d081a45f94a08814c3e55b4b7dd2e0ff69cb1329f13ab6" && exact.faceIndex == 0)
+    }
+
+    /// The fraktur case in both states, independent of the bundled revision: the two
+    /// states stay distinct failures and neither falls back to another face.
+    @Test(arguments: ["catalogOnly", "sourceOnly"])
+    func frakturIsATypedFailureInEitherState(_ state: String) throws {
+        let catalog = try ProjectionFixture.catalog(forcing: ["unifrakturmaguntia": state])
+        let resolver = FaceResolver(catalog: catalog)
+        let expected: FaceSelectionError = state == "catalogOnly"
+            ? .catalogOnly(familyID: "unifrakturmaguntia") : .sourceOnly(familyID: "unifrakturmaguntia")
+        #expect(publicFailure(resolver, .selector("blackletter.fraktur")) == expected)
+        #expect(publicFailure(resolver, .familyID("unifrakturmaguntia")) == expected)
+        let internalState: ProviderFamilyState = state == "catalogOnly" ? .catalogOnly : .sourceOnly
+        for query in [FaceQuery.selector("blackletter.fraktur"), .familyID("unifrakturmaguntia")] {
+            #expect(try selectionFailure(catalog, query) == .unavailable(familyID: "unifrakturmaguntia", state: internalState))
+        }
+    }
+
+    /// The real bundled projection, identified by digest; one expectation per revision.
+    @Test func bundledProjectionIsAQualifiedRevision() throws {
+        let data = try Data(contentsOf: QualifiedProjection.bundledProjectionURL)
+        let digest = QualifiedProjection.digest(of: data)
+        let catalog = try FontCatalog.bundled()
+        var counts: [String: Int] = [:]
+        for entry in catalog.entries {
+            switch catalog.lookup(.familyID(entry.familyID)) {
+            case .runtime: counts["runtime", default: 0] += 1
+            case .sourceOnly: counts["sourceOnly", default: 0] += 1
+            case .catalogOnly: counts["catalogOnly", default: 0] += 1
+            case .unknown: Issue.record("\(entry.familyID) listed but unknown")
+            }
+        }
+        let resolver = try FaceResolver.bundled()
+        let observed = publicFailure(resolver, .selector("blackletter.fraktur"))
+        guard let expected = QualifiedProjection.known[digest] else {
+            Issue.record("""
+                Unqualified Swift-Fonts projection \(digest) (catalogue \(catalog.catalogRevision) @ \(catalog.catalogCommit)): \
+                \(counts), blackletter.fraktur → \(String(describing: observed)). Qualify it in QualifiedProjection.known.
+                """)
+            return
+        }
+        #expect(catalog.catalogRevision == "R1-VENDOR-R0")
+        #expect(catalog.catalogCommit == expected.catalogCommit, "projection of Swift-Fonts \(expected.fontsCommit)")
+        #expect(counts == ["runtime": expected.runtime, "sourceOnly": expected.sourceOnly, "catalogOnly": expected.catalogOnly])
+        let fraktur: FaceSelectionError = expected.fraktur == .catalogOnly
+            ? .catalogOnly(familyID: "unifrakturmaguntia") : .sourceOnly(familyID: "unifrakturmaguntia")
+        #expect(observed == fraktur)
+        #expect(publicFailure(resolver, .familyID("unifrakturmaguntia")) == fraktur)
+        // Runtime identities are the same in every qualified revision.
+        #expect(catalog.runtimeFamilies.map(\.entry.familyID.rawValue) ==
+                ["source-sans-3", "cascadia-mono", "ornaments.classic", "ornaments.historical", "ornaments.flourish"])
+    }
+}

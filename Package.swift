@@ -39,7 +39,7 @@ let package = Package(
         .target(name: "TypographyDigest", dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]),
         .target(name: "Typography", dependencies: typographyDependencies),
         .testTarget(name: "TypographyOpenTypeCoreTests", dependencies: ["TypographyOpenTypeCore"]),
-        .testTarget(name: "TypographyTests", dependencies: ["Typography", .product(name: "Fonts", package: "Swift-Fonts")]),
+        .testTarget(name: "TypographyTests", dependencies: ["Typography", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts")]),
     ] + backendTargets,
     swiftLanguageModes: [.v6]
 )
