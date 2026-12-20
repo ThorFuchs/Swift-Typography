@@ -1,0 +1,39 @@
+# CT-T01F — Public face resolution for Swift-DesignTokens
+
+Priority 4 of the engine plan; consumer contract for [CT-D01](https://github.com/ThorFuchs/Swift-DesignTokens/issues/5). Builds on CT-T01E (`Docs/CT-T01E-Exact-Face-Selection.md`) and the Swift-Fonts provider API at main `3c2d246`. Candidate API on a review branch: names may still change before a qualified release.
+
+## Surface (`Sources/Typography/FaceResolution.swift`)
+
+| Type | Role |
+|---|---|
+| `FontQuery` | `.selector("sans.source")` or `.familyID("source-sans-3")`; JSON `{"selector": …}` / `{"familyID": …}`, exactly one key |
+| `FaceRequest` | query, weight 1…1000, `FontSlope` (upright/italic/oblique), size + `FontSizeUnit` (point, cssPixel at 96 px = 72 pt), `FontResourceKind` (default `.text`). Codable with validation; omitted fields default to 400 / upright / point / text. `init(FontReference, size:)` keeps legacy family-ID meaning |
+| `FaceResolver` | `bundled()` or `init(catalog: FontCatalog)`; `resolve(_:) throws(FaceSelectionError) -> ResolvedFace`; `measure(_:script:with:) throws(TextMeasurementError) -> TextMeasurement` |
+| `ResolvedFace` | family ID, canonical selector (selector queries only), family version, face ID, SHA-256, face index, PostScript name, weight, slope, unitsPerEm, size in points, hhea ascender/descender/line gap and x-height in points. No path or URL |
+| `FaceSelectionError` | `unknown`, `catalogOnly`, `sourceOnly`, `unsupportedResourceKind`, `unavailableStyle`, `invalidProvider`, `unreadableFace`, `invalidFaceBytes(hashMismatch / identityMismatch / unsupportedFace)` |
+| `TextMeasurementError` | `selection(…)`, `unsupportedScalar`, `missingGlyph`, `unsupportedRequest`, `backendFailure` |
+
+Not expressible yet, by design: variation axes, OpenType features (tnum), letter spacing, fallback lists, line-height policy. Line height and letter spacing stay token values in DesignTokens; Typography reports raw metrics only.
+
+## DesignTokens usage
+
+```swift
+import Typography
+
+let resolver = try FaceResolver.bundled()
+let body = try FaceRequest(.selector("sans.source"), size: 16, unit: .cssPixel)
+let face = try resolver.resolve(body)          // source-sans-3/regular, sha256 08df2664…, 12 pt
+let label = try resolver.measure("Axis 2026", script: .latin, with: body)   // width in points
+// Legacy serialized FontReference keeps meaning family ID:
+let legacy = try FaceRequest(FontReference(family: "source-sans-3", weight: 400), size: 12)
+```
+
+A theme can store `FaceRequest` directly as JSON next to the DTCG `fontFamily` label; the label stays a display string and is never parsed as a selector.
+
+## Evidence
+
+`Tests/TypographyTests/PublicFaceResolutionTests.swift` imports `Typography` without `@testable`: selector/ID equality, typed failures (unknown, source-only `sans.plex`, catalogue-only `blackletter.fraktur`, Source Sans 3 500 italic, Cascadia Mono 700, ornament kind), request validation, JSON round trip and rejection of ambiguous queries, measurement in the resolved face only (missing glyph and unsupported scalar), and a four-role DesignTokens witness (body, emphasis, code, legacy).
+
+## Holds
+
+No cache (bytes are read and verified per call), single-line single-script runs only, Greek `locl` glyph-ID parity HOLD from CT-T01E, no DesignTokens code change in this slice, no release.
