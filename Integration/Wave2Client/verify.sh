@@ -4,7 +4,7 @@
 #   ./verify.sh                 # candidate graph
 #   WAVE2_CRYPTO=floor ./verify.sh   # same graph with swift-crypto exactly 5.2.0
 # Writes results/<platform>-<variant>/ (resolution, dependency graph, checkouts,
-# duplicate check, test log). Needs swift on PATH; on Linux pkg-config, libharfbuzz-dev
+# duplicate check, test log). Needs swift on PATH; on Linux unzip (engine binary artifacts), pkg-config, libharfbuzz-dev
 # and libfreetype-dev.
 set -euo pipefail
 cd "$(dirname "$0")"

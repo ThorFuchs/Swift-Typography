@@ -82,6 +82,7 @@ jobs:
         run: swift test --package-path Examples/SwiftTypographyGallery
       - name: Wave 2 integration client (one revision per package; crypto floor)
         run: |
+          apt-get install -y --no-install-recommends unzip
           Integration/Wave2Client/verify.sh
           WAVE2_CRYPTO=floor Integration/Wave2Client/verify.sh
           cat Integration/Wave2Client/results/*/resolution.md Integration/Wave2Client/results/*/summary.txt
