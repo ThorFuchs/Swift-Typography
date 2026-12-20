@@ -18,7 +18,9 @@ extension StaticTextShaper {
             CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features.map {
                 [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
             }] as CFDictionary))
-        guard CTFontCopyPostScriptName(font) as String == face.identity.postScriptName else { throw StaticTextError.substitutedFace }
+        // A named instance may report its own PostScript name (verifiedCoreTextFont checked it).
+        let names = [face.identity.postScriptName, face.instance?.postScriptName].compactMap { $0 }
+        guard names.contains(CTFontCopyPostScriptName(font) as String) else { throw StaticTextError.substitutedFace }
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
         // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`
@@ -95,8 +97,13 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CT
         let variation = Dictionary(uniqueKeysWithValues: instance.coordinates.map {
             (NSNumber(value: CoreTextTag.tagNumber($0.tag)), NSNumber(value: $0.value))
         })
+        // CoreText applies automatic optical sizing (opsz = point size) on top of an explicit
+        // variation; pin it to the instance's own opsz, or switch it off, so the drawn
+        // coordinates are exactly the instance's at every size.
+        let opticalSize: Any = instance.value("opsz").map { NSNumber(value: $0) } ?? ("none" as NSString)
         let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor,
-            [kCTFontVariationAttribute: variation as NSDictionary] as CFDictionary)
+            [kCTFontVariationAttribute: variation as NSDictionary,
+             kCTFontOpticalSizeAttribute: opticalSize] as CFDictionary)
         font = CTFontCreateWithFontDescriptor(varied, size, nil)
     } else {
         font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
