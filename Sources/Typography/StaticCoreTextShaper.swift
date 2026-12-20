@@ -10,8 +10,15 @@ import CoreGraphics
 
 extension StaticTextShaper {
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
-                              script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
-        let font = try verifiedCoreTextFont(face, size: size)
+                              script: StaticTextScript, features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+        let base = try verifiedCoreTextFont(face, size: size)
+        // Explicit OpenType feature settings on a copy of the verified font; the run
+        // check below then requires exactly this font.
+        let font = features.isEmpty ? base : CTFontCreateCopyWithAttributes(base, size, nil,
+            CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features.map {
+                [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
+            }] as CFDictionary))
+        guard CTFontCopyPostScriptName(font) as String == face.identity.postScriptName else { throw StaticTextError.substitutedFace }
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
         // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`

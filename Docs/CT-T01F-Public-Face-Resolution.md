@@ -13,7 +13,7 @@ Priority 4 of the engine plan; consumer contract for [CT-D01](https://github.com
 | `FaceSelectionError` | `unknown`, `catalogOnly`, `sourceOnly`, `unsupportedResourceKind`, `unavailableStyle`, `invalidProvider`, `unreadableFace`, `invalidFaceBytes(hashMismatch / identityMismatch / unsupportedFace)` |
 | `TextMeasurementError` | `selection(…)`, `unsupportedScalar`, `missingGlyph`, `unsupportedRequest`, `backendFailure` |
 
-Not expressible yet, by design: variation axes, OpenType features (tnum), letter spacing, fallback lists, line-height policy. Line height and letter spacing stay token values in DesignTokens; Typography reports raw metrics only.
+Not expressible yet, by design: variation axes, letter spacing, fallback lists, line-height policy. Explicit OpenType features arrived in CT-T01H (`Docs/CT-T01H-OpenType-Features.md`). Line height and letter spacing stay token values in DesignTokens; Typography reports raw metrics only.
 
 ## DesignTokens usage
 
