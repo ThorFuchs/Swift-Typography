@@ -14,7 +14,7 @@ P0 of Typography Integration Wave 1 ([#20](https://github.com/ThorFuchs/Swift-Ty
 | `shape(_:script:)` | One LTR Latin or Greek run on the platform backend (CoreText on Apple, HarfBuzz on Linux). `ShapedGlyph`: glyph ID, UTF-8 cluster offset at a scalar boundary, UTF-16 range, advances and offsets relative to the pen, font units |
 | `GlyphGeometryError` | `selection(FaceSelectionError)`, `invalidIdentity`, `identityNotInFamily`, `unmappedScalar`, `invalidGlyphID`, `unsupportedOutline` (colour/bitmap/SVG), `shaping(TextMeasurementError)`, `backendFailure` |
 
-Contours have one canonical form on every backend: a final straight segment back to the contour start is implied by `close` and dropped, as FontTools pens report it. Geometry is taken at an internal em of `unitsPerEm` points, so no rescaling happens for faces up to 4096 units per em. Backend handles, paths and bytes stay private.
+Contours have one canonical form on every backend: a final straight segment back to the contour start is implied by `close` and dropped, as FontTools pens report it. On Apple, CoreText applies a CFF FontMatrix in reduced precision (Cascadia Mono, FontMatrix 0.00048828 at 2048 units per em, comes back scaled by 1 − 2⁻¹⁹: 1155 reads as 1154.9978). Coordinates within 2⁻¹⁸ (relative) of a whole unit are restored to it, small ones also to the 1/64 grid; FreeType reads unscaled units and needs no correction. First Apple CI run showed the drift on all 11 Cascadia glyphs and none on Source Sans 3. Geometry is taken at an internal em of `unitsPerEm` points, so no rescaling happens for faces up to 4096 units per em. Backend handles, paths and bytes stay private.
 
 ## Evidence
 

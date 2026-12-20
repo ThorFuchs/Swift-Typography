@@ -31,6 +31,9 @@ public struct GlyphBounds: Hashable, Sendable {
     public let minY: Double
     public let maxX: Double
     public let maxY: Double
+    public init(minX: Double, minY: Double, maxX: Double, maxY: Double) {
+        self.minX = minX; self.minY = minY; self.maxX = maxX; self.maxY = maxY
+    }
 }
 
 /// The outline of one glyph of the exact face. An empty `path` with `bounds == nil`
@@ -277,7 +280,15 @@ enum GlyphGeometryBackend {
     /// only returns to the contour's start is implied by `close` and dropped, as
     /// FontTools pens report it. Everything else is kept as the backend reports it.
     static func canonical(_ contour: GlyphContour) -> [GlyphPathElement] {
-        func p(_ o: OutlinePoint) -> GlyphPoint { GlyphPoint(x: o.x == 0 ? 0 : o.x, y: o.y == 0 ? 0 : o.y) }
+        #if canImport(CoreText) && canImport(CoreGraphics)
+        let restore = true
+        #else
+        let restore = false
+        #endif
+        func p(_ o: OutlinePoint) -> GlyphPoint {
+            let x = restore ? fontUnitGrid(o.x) : o.x, y = restore ? fontUnitGrid(o.y) : o.y
+            return GlyphPoint(x: x == 0 ? 0 : x, y: y == 0 ? 0 : y)
+        }
         var out: [GlyphPathElement] = []
         var start: GlyphPoint?
         for command in contour.commands {
@@ -294,6 +305,20 @@ enum GlyphGeometryBackend {
             }
         }
         return out
+    }
+
+    /// CoreText applies a CFF face's FontMatrix in reduced precision: Cascadia Mono
+    /// (FontMatrix 0.00048828, 2048 units per em) comes back scaled by 1 − 2⁻¹⁹, so 1155
+    /// reads 1154.9978. A coordinate within 2⁻¹⁸ (relative) of a whole font unit is restored
+    /// to it; small coordinates also to the 1/64 grid while that tolerance stays below 1/256
+    /// unit, so the grids cannot be confused. Anything else is kept as reported. FreeType
+    /// reads unscaled units and needs no correction.
+    static func fontUnitGrid(_ v: Double) -> Double {
+        let tolerance = abs(v) * 0x1p-18 + 1e-9
+        let whole = v.rounded()
+        if abs(v - whole) <= tolerance { return whole }
+        let fine = (v * 64).rounded() / 64
+        return tolerance < 1.0 / 256 && abs(v - fine) <= tolerance ? fine : v
     }
 
     /// Ink bounds with exact quadratic and cubic extrema (FontTools `BoundsPen`).

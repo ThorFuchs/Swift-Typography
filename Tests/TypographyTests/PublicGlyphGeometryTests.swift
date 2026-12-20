@@ -148,3 +148,10 @@ private let galleryScalars: [UInt32] = [0x41, 0x67, 0xE4, 0x3B1, 0x30, 0x4F, 0x3
         try data.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name).json"))
     }
 }
+
+@Test func cascadiaOutlinesAreOnTheFontUnitGrid() throws {
+    // CoreText reads Cascadia Mono's CFF FontMatrix in reduced precision; outlines must still be in exact units.
+    let mono = try FaceResolver.bundled().outlineFace(.selector("mono.default"), sha256: cascadiaRegular)
+    let a = try mono.outline(for: "A")
+    #expect(a.bounds == GlyphBounds(minX: 45, minY: 0, maxX: 1155, maxY: 1420))
+}
