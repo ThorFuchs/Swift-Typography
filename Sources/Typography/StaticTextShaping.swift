@@ -65,6 +65,28 @@ enum StaticTextScript: Equatable, Sendable {
 
 enum TextShapingBackend: String, Sendable { case coreText, harfBuzzFreeType }
 
+/// CT-T01H: explicit OpenType features qualified on CoreText and HarfBuzz.
+/// A feature must be listed in the exact face's GSUB/GPOS FeatureList and be on
+/// this list, with value 0 (off) or 1 (on). Required shaping features (ccmp, locl,
+/// mark, mkmk, rlig, init/medi/fina, ...) and alternates > 1 are refused, because
+/// backends do not honour them consistently (CoreText ignores `locl` = 0).
+enum StaticFeaturePolicy {
+    static let qualified: Set<String> = {
+        var s: Set<String> = ["kern", "liga", "clig", "dlig", "hlig", "calt", "pnum", "tnum", "onum", "lnum",
+                              "zero", "case", "smcp", "c2sc", "frac", "sups", "subs", "sinf", "ordn", "numr",
+                              "dnom", "salt", "titl"]
+        for i in 1...20 { s.insert(String(format: "ss%02d", i)) }
+        for i in 1...99 { s.insert(String(format: "cv%02d", i)) }
+        return s
+    }()
+
+    /// Requested tags this face cannot honour, in request order.
+    static func unsupported(_ features: [RequestedFeature], faceTags: Set<String>) -> [String] {
+        features.filter { !qualified.contains($0.tag.rawValue) || !faceTags.contains($0.tag.rawValue) || $0.value > 1 }
+            .map(\.tag.rawValue)
+    }
+}
+
 struct PositionedTextGlyph: Sendable {
     let id: UInt16
     let utf16Range: Range<Int>
@@ -95,7 +117,8 @@ enum StaticTextShaper {
                       script: StaticTextScript) throws -> StaticShapedRun {
         guard parameters.sizePoints <= 4096, parameters.weight == face.identity.weight,
               parameters.slope == face.identity.slope, parameters.axes.isEmpty,
-              parameters.features.isEmpty, parameters.letterSpacingPoints == 0,
+              StaticFeaturePolicy.unsupported(parameters.features, faceTags: face.raw.layoutFeatureTags).isEmpty,
+              parameters.letterSpacingPoints == 0,
               text.utf16.count <= 1024 else { throw StaticTextError.unsupportedParameters }
         // Strict nominal mapping gate. R0 refuses missing scalars instead of choosing a
         // new face, silently normalizing, or allowing platform fallback.
@@ -115,9 +138,11 @@ enum StaticTextShaper {
             return try finish(text, face: face, size: parameters.sizePoints, backend: backend, raw: [], width: 0)
         }
         #if canImport(CoreText) && canImport(CoreGraphics)
-        let (glyphs, width) = try shapeCoreText(text, face: face, size: parameters.sizePoints, script: script)
+        let (glyphs, width) = try shapeCoreText(text, face: face, size: parameters.sizePoints, script: script,
+                                                  features: parameters.features)
         #elseif os(Linux)
-        let (glyphs, width) = try shapeHarfBuzz(text, face: face, size: parameters.sizePoints, script: script)
+        let (glyphs, width) = try shapeHarfBuzz(text, face: face, size: parameters.sizePoints, script: script,
+                                                  features: parameters.features)
         #else
         throw StaticTextError.backendUnavailable
         #endif

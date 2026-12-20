@@ -74,16 +74,31 @@ public enum FontSizeUnit: String, Hashable, Sendable, Codable, CaseIterable {
     case point, cssPixel
 }
 
+/// One explicit OpenType feature setting: four-byte tag, 0 = off, 1 = on.
+/// Qualified tags (CT-T01H): kern, liga, clig, dlig, hlig, calt, pnum, tnum, onum, lnum,
+/// zero, case, smcp, c2sc, frac, sups, subs, sinf, ordn, numr, dnom, salt, titl, ss01–ss20,
+/// cv01–cv99, and only where the exact face lists the tag.
+public struct FontFeatureSetting: Hashable, Sendable, Codable {
+    public let tag: String
+    public let value: Int
+    public init(_ tag: String, _ value: Int = 1) {
+        self.tag = tag
+        self.value = value
+    }
+}
+
 public enum FaceRequestError: Error, Hashable, Sendable {
     /// Weight outside 1…1000.
     case invalidWeight(Int)
     /// Size not finite and positive, or above 4096 pt.
     case invalidSize
+    /// Not four printable ASCII bytes, a duplicate tag, or a value other than 0 or 1.
+    case invalidFeature(String)
 }
 
-/// One exact face request. R0 carries no variation axes, OpenType features or
-/// fallback list: those are refused by the engine until qualified, so they are not
-/// expressible here either.
+/// One exact face request. Variation axes and fallback lists are refused by the
+/// engine until qualified, so they are not expressible here. Explicit OpenType
+/// features are checked against the resolved face (CT-T01H).
 public struct FaceRequest: Hashable, Sendable, Codable {
     public let query: FontQuery
     /// CSS / OpenType weight, 1…1000. Matched exactly, never to the nearest cut.
@@ -92,10 +107,18 @@ public struct FaceRequest: Hashable, Sendable, Codable {
     public let size: Double
     public let unit: FontSizeUnit
     public let resourceKind: FontResourceKind
+    /// Sorted by tag; empty means the backend defaults.
+    public let features: [FontFeatureSetting]
 
     public init(_ query: FontQuery, weight: Int = 400, slope: FontSlope = .upright, size: Double,
-                unit: FontSizeUnit = .point, resourceKind: FontResourceKind = .text) throws(FaceRequestError) {
+                unit: FontSizeUnit = .point, resourceKind: FontResourceKind = .text,
+                features: [FontFeatureSetting] = []) throws(FaceRequestError) {
         guard (1...1000).contains(weight) else { throw .invalidWeight(weight) }
+        var seen = Set<String>()
+        for f in features {
+            guard f.tag.utf8.count == 4, f.tag.utf8.allSatisfy({ (0x20...0x7E).contains($0) }),
+                  (0...1).contains(f.value), seen.insert(f.tag).inserted else { throw .invalidFeature(f.tag) }
+        }
         let points = unit == .cssPixel ? size * 0.75 : size
         guard size.isFinite, size > 0, points <= 4096 else { throw .invalidSize }
         self.query = query
@@ -104,6 +127,7 @@ public struct FaceRequest: Hashable, Sendable, Codable {
         self.size = size
         self.unit = unit
         self.resourceKind = resourceKind
+        self.features = features.sorted { $0.tag < $1.tag }
     }
 
     /// A legacy `FontReference` always names a family ID, at its own weight and italic flag.
@@ -115,7 +139,7 @@ public struct FaceRequest: Hashable, Sendable, Codable {
     /// Physical points.
     public var sizePoints: Double { unit == .cssPixel ? size * 0.75 : size }
 
-    private enum Key: String, CodingKey { case query, weight, slope, size, unit, resourceKind }
+    private enum Key: String, CodingKey { case query, weight, slope, size, unit, resourceKind, features }
 
     /// Decoding validates like the initializer; omitted fields take the documented defaults
     /// (weight 400, upright, points, text).
@@ -126,7 +150,8 @@ public struct FaceRequest: Hashable, Sendable, Codable {
                       slope: try c.decodeIfPresent(FontSlope.self, forKey: .slope) ?? .upright,
                       size: try c.decode(Double.self, forKey: .size),
                       unit: try c.decodeIfPresent(FontSizeUnit.self, forKey: .unit) ?? .point,
-                      resourceKind: try c.decodeIfPresent(FontResourceKind.self, forKey: .resourceKind) ?? .text)
+                      resourceKind: try c.decodeIfPresent(FontResourceKind.self, forKey: .resourceKind) ?? .text,
+                      features: try c.decodeIfPresent([FontFeatureSetting].self, forKey: .features) ?? [])
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -137,11 +162,13 @@ public struct FaceRequest: Hashable, Sendable, Codable {
         try c.encode(size, forKey: .size)
         try c.encode(unit, forKey: .unit)
         try c.encode(resourceKind, forKey: .resourceKind)
+        if !features.isEmpty { try c.encode(features, forKey: .features) }
     }
 
     func parameters() throws -> TextRunParameters {
         try TextRunParameters(weight: weight, slope: slope.internalSlope, size: size,
-                              unit: unit == .cssPixel ? .cssPixel : .point)
+                              unit: unit == .cssPixel ? .cssPixel : .point,
+                              features: try features.map { .init(tag: try OpenTypeRequestTag($0.tag), value: UInt32($0.value)) })
     }
 }
 
@@ -206,6 +233,8 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
     case unsupportedResourceKind(familyID: String, requested: FontResourceKind, actual: FontResourceKind)
     /// No static face with exactly this weight and slope.
     case unavailableStyle(familyID: String, weight: Int, slope: FontSlope)
+    /// The face does not list these feature tags, or they are not qualified on both backends.
+    case unsupportedFeatures(faceID: String, tags: [String])
     /// The provider answer violates the contract.
     case invalidProvider(String)
     case unreadableFace(faceID: String)
@@ -218,8 +247,9 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
         case .unavailable(let id, .sourceOnly): self = .sourceOnly(familyID: id)
         case .unsupportedResourceKind(let id, let r, let a): self = .unsupportedResourceKind(familyID: id, requested: r, actual: a)
         case .unavailableStyle(let id, let w, let s): self = .unavailableStyle(familyID: id, weight: w, slope: FontSlope(s))
-        // The public request cannot express axes or features.
-        case .unsupportedAxes(let face, _), .unsupportedFeatures(let face, _): self = .invalidProvider("unexpected axis/feature for \(face)")
+        case .unsupportedFeatures(let face, let tags): self = .unsupportedFeatures(faceID: face, tags: tags)
+        // The public request cannot express axes.
+        case .unsupportedAxes(let face, _): self = .invalidProvider("unexpected axis for \(face)")
         case .invalidProviderResult(let reason): self = .invalidProvider(reason)
         case .unreadableFace(let face): self = .unreadableFace(faceID: face)
         case .invalidFaceBytes(let face, let e):

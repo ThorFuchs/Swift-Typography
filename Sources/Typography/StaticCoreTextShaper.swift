@@ -10,8 +10,15 @@ import CoreGraphics
 
 extension StaticTextShaper {
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
-                              script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
-        let font = try verifiedCoreTextFont(face, size: size)
+                              script: StaticTextScript, features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+        let base = try verifiedCoreTextFont(face, size: size)
+        // Explicit OpenType feature settings on a copy of the verified font; the run
+        // check below then requires exactly this font.
+        let font = features.isEmpty ? base : CTFontCreateCopyWithAttributes(base, size, nil,
+            CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features.map {
+                [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
+            }] as CFDictionary))
+        guard CTFontCopyPostScriptName(font) as String == face.identity.postScriptName else { throw StaticTextError.substitutedFace }
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
         // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`
@@ -21,6 +28,12 @@ extension StaticTextShaper {
         // therefore passes no language; Latin keeps `en`. Observed on Xcode 27.2 CI.
         if script == .latin {
             attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = script.language
+        }
+        // CT-T01H: CoreText ignores an OpenType `kern` = 0 feature setting (Source Sans 3
+        // A/V kept its full GPOS pair value of -14 units on Xcode 27.2 CI). A kern attribute
+        // of 0 is CoreText's documented switch for "no kerning at all", so kern=0 uses it.
+        if features.contains(where: { $0.tag.rawValue == "kern" && $0.value == 0 }) {
+            attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = 0.0 as CGFloat
         }
         let attributed = NSAttributedString(string: text, attributes: attributes)
         let line = CTLineCreateWithAttributedString(attributed)

@@ -11,7 +11,7 @@ import CTypographyFreeType
 
 extension StaticTextShaper {
     static func shapeHarfBuzz(_ text: String, face: VerifiedStaticFace, size: Double,
-                              script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
+                              script: StaticTextScript, features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
         let expected = face.identity
         return try withVerifiedFreeTypeFace(face) { ft, bytes in
             // Cross-check the raw scalar map against the actual FT face.
@@ -42,9 +42,13 @@ extension StaticTextShaper {
             hb_buffer_set_script(buffer, script == .latin ? HB_SCRIPT_LATIN : HB_SCRIPT_GREEK)
             script.language.withCString { hb_buffer_set_language(buffer, hb_language_from_string($0, -1)) }
             hb_buffer_set_cluster_level(buffer, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES)
-            // Default features only. Higher-level requests with explicit features
-            // are refused before this function until cross-backend support is tested.
-            hb_shape(font, buffer, nil, 0)
+            // Explicit features were checked against the face and StaticFeaturePolicy;
+            // each applies to the whole run. Everything else stays at HarfBuzz defaults.
+            var settings = features.map { feature -> hb_feature_t in
+                let tag = feature.tag.rawValue.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+                return hb_feature_t(tag: tag, value: feature.value, start: 0, end: UInt32.max)
+            }
+            settings.withUnsafeMutableBufferPointer { hb_shape(font, buffer, $0.baseAddress, UInt32($0.count)) }
             var infoCount: UInt32 = 0, positionCount: UInt32 = 0
             guard let infos = hb_buffer_get_glyph_infos(buffer, &infoCount),
                   let positions = hb_buffer_get_glyph_positions(buffer, &positionCount),

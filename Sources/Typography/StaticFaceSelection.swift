@@ -130,7 +130,7 @@ struct SelectedStaticFace: Sendable {
 enum StaticFaceSelector {
     /// Deterministic: same provider answer and request → same face or same failure.
     /// Order of checks: recognition, availability, resource kind, provider sanity,
-    /// exact weight/slope, axes, features, then byte verification.
+    /// exact weight/slope, axes, byte verification, then features against the face's own tables.
     static func select(_ request: StaticFaceRequest, from provider: some StaticFaceProvider)
         throws(FaceSelectionFailure) -> SelectedStaticFace {
         let family: ProviderFamily
@@ -159,10 +159,6 @@ enum StaticFaceSelector {
         guard p.axes.isEmpty else {
             throw .unsupportedAxes(faceID: descriptor.faceID, tags: p.axes.map(\.tag.rawValue))
         }
-        // R0: no explicit feature is qualified on both backends yet (tnum included).
-        guard p.features.isEmpty else {
-            throw .unsupportedFeatures(faceID: descriptor.faceID, tags: p.features.map(\.tag.rawValue))
-        }
         let bytes: Data
         do { bytes = try provider.bytes(of: descriptor, in: family) }
         catch { throw .unreadableFace(faceID: descriptor.faceID) }
@@ -170,6 +166,9 @@ enum StaticFaceSelector {
         do { face = try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
         catch let error as StaticTextError { throw .invalidFaceBytes(faceID: descriptor.faceID, error) }
         catch { throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity) }
+        // CT-T01H: features are checked against the verified face's own GSUB/GPOS lists.
+        let unsupported = StaticFeaturePolicy.unsupported(p.features, faceTags: face.raw.layoutFeatureTags)
+        guard unsupported.isEmpty else { throw .unsupportedFeatures(faceID: descriptor.faceID, tags: unsupported) }
         return SelectedStaticFace(query: request.query, familyID: family.familyID,
                                   canonicalSelector: family.canonicalSelector, familyVersion: family.version,
                                   faceID: descriptor.faceID, resourcePath: descriptor.resourcePath,
