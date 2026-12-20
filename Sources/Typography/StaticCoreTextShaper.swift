@@ -11,35 +11,7 @@ import CoreGraphics
 extension StaticTextShaper {
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript) throws -> ([RawPositionedTextGlyph], Double) {
-        let expected = face.identity
-        guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
-              graphics.postScriptName as String? == expected.postScriptName,
-              graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount,
-              let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
-            throw StaticTextError.invalidIdentity
-        }
-        let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
-        guard CTFontCopyPostScriptName(font) as String == expected.postScriptName,
-              Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
-              CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity,
-              (CTFontCopyVariation(font).map { CFDictionaryGetCount($0) } ?? 0) == 0 else {
-            throw StaticTextError.substitutedFace
-        }
-        // Verify actual outline, mapping, metrics and layout table bytes against
-        // the hash-bound face, not only its potentially colliding PS name.
-        let outlineTags = face.raw.sfnt.outlineFormat == "CFF" ? ["CFF "] : ["glyf", "loca"]
-        for tag in outlineTags + ["cmap", "hmtx", "GSUB", "GPOS", "GDEF"] {
-            guard let entry = face.raw.sfnt.tables.first(where: { $0.tag == tag }) else {
-                if outlineTags.contains(tag) || tag == "cmap" || tag == "hmtx" { throw StaticTextError.invalidIdentity }
-                continue
-            }
-            if entry.length == 0 { throw StaticTextError.invalidIdentity }
-            let nativeTag = tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-            guard let table = CTFontCopyTable(font, CTFontTableTag(nativeTag), CTFontTableOptions(rawValue: 0)),
-                  (table as Data) == (try Data(face.raw.sfnt.table(tag))) else {
-                throw StaticTextError.substitutedFace
-            }
-        }
+        let font = try verifiedCoreTextFont(face, size: size)
         let attributed = NSAttributedString(string: text, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTLanguageAttributeName as String): script.language
@@ -56,7 +28,7 @@ extension StaticTextShaper {
             }
             let actual = raw as! CTFont
             guard CFEqual(actual, font), CTFontGetSize(actual) == size,
-                  !CTRunGetStatus(run).contains(.rightToLeft) else { throw StaticTextError.substitutedFace }
+                  CTRunGetTextMatrix(run).isIdentity, !CTRunGetStatus(run).contains(.rightToLeft) else { throw StaticTextError.substitutedFace }
             let count = CTRunGetGlyphCount(run)
             guard count > 0, count <= 1024 - result.count else { throw StaticTextError.invalidShapedRun }
             var glyphs = [CGGlyph](repeating: 0, count: count)
@@ -74,5 +46,40 @@ extension StaticTextShaper {
         }
         return (result, CTLineGetTypographicBounds(line, nil, nil, nil))
     }
+}
+
+/// This exact-byte verification is shared by shaping and outline extraction.
+/// The caller uses the returned font synchronously; it is never registered.
+func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
+    let expected = face.identity
+    guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
+          graphics.postScriptName as String? == expected.postScriptName,
+          graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount,
+          let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
+        throw StaticTextError.invalidIdentity
+    }
+    let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    guard CTFontCopyPostScriptName(font) as String == expected.postScriptName,
+          Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
+          CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity,
+          (CTFontCopyVariation(font).map { CFDictionaryGetCount($0) } ?? 0) == 0 else {
+        throw StaticTextError.substitutedFace
+    }
+    // Verify actual outline, mapping, metrics and layout table bytes against
+    // the hash-bound face, not only its potentially colliding PS name.
+    let outlineTags = face.raw.sfnt.outlineFormat == "CFF" ? ["CFF "] : ["glyf", "loca"]
+    for tag in outlineTags + ["cmap", "hmtx", "GSUB", "GPOS", "GDEF"] {
+        guard let entry = face.raw.sfnt.tables.first(where: { $0.tag == tag }) else {
+            if outlineTags.contains(tag) || tag == "cmap" || tag == "hmtx" { throw StaticTextError.invalidIdentity }
+            continue
+        }
+        if entry.length == 0 { throw StaticTextError.invalidIdentity }
+        let nativeTag = tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard let table = CTFontCopyTable(font, CTFontTableTag(nativeTag), CTFontTableOptions(rawValue: 0)),
+              (table as Data) == (try Data(face.raw.sfnt.table(tag))) else {
+            throw StaticTextError.substitutedFace
+        }
+    }
+    return font
 }
 #endif
