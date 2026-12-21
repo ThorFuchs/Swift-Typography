@@ -8,6 +8,22 @@
 import Foundation
 import CTypographyHarfBuzz
 import CTypographyFreeType
+import TypographyOpenTypeCore
+
+extension ShapingRunScript {
+    var harfBuzz: hb_script_t {
+        switch self {
+        case .common: HB_SCRIPT_COMMON
+        case .latin: HB_SCRIPT_LATIN
+        case .greek: HB_SCRIPT_GREEK
+        case .han: HB_SCRIPT_HAN
+        case .hiragana: HB_SCRIPT_HIRAGANA
+        case .katakana: HB_SCRIPT_KATAKANA
+        case .hangul: HB_SCRIPT_HANGUL
+        case .bopomofo: HB_SCRIPT_BOPOMOFO
+        }
+    }
+}
 
 extension StaticTextShaper {
     static func shapeHarfBuzz(_ text: String, face: VerifiedStaticFace, size: Double,
@@ -17,7 +33,10 @@ extension StaticTextShaper {
             // Cross-check the raw scalar map against the actual FT face.
             for scalar in text.unicodeScalars {
                 let actual = FT_Get_Char_Index(ft, FT_ULong(scalar.value))
-                guard actual == UInt32(try face.raw.glyph(for: scalar.value)) else { throw StaticTextError.substitutedFace }
+                let expectedGlyph: UInt32
+                do { expectedGlyph = UInt32(try face.raw.glyph(for: scalar.value)) }
+                catch OpenTypeDecodeFailure.missing(_) where StaticTextScript.isDefaultIgnorable(scalar.value) { expectedGlyph = 0 }
+                guard actual == expectedGlyph else { throw StaticTextError.substitutedFace }
             }
             guard let blob = hb_blob_create(bytes.baseAddress?.assumingMemoryBound(to: CChar.self),
                                             UInt32(bytes.count), HB_MEMORY_MODE_DUPLICATE, nil, nil) else {
@@ -39,38 +58,47 @@ extension StaticTextShaper {
                 }
                 variations.withUnsafeMutableBufferPointer { hb_font_set_variations(font, $0.baseAddress, UInt32($0.count)) }
             }
-            guard let buffer = hb_buffer_create() else { throw StaticTextError.backendUnavailable }
-            defer { hb_buffer_destroy(buffer) }
+            // CT-T01K: one HarfBuzz buffer per script run (see ShapingRunScript), each with the
+            // whole text as context. Clusters stay UTF-16 offsets into the whole text.
             let units = Array(text.utf16)
-            units.withUnsafeBufferPointer {
-                hb_buffer_add_utf16(buffer, $0.baseAddress, Int32($0.count), 0, Int32($0.count))
-            }
-            hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
-            hb_buffer_set_script(buffer, script == .latin ? HB_SCRIPT_LATIN : HB_SCRIPT_GREEK)
-            script.language.withCString { hb_buffer_set_language(buffer, hb_language_from_string($0, -1)) }
-            hb_buffer_set_cluster_level(buffer, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES)
             // Explicit features were checked against the face and StaticFeaturePolicy;
             // each applies to the whole run. Everything else stays at HarfBuzz defaults.
             var settings = features.map { feature -> hb_feature_t in
                 let tag = feature.tag.rawValue.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
                 return hb_feature_t(tag: tag, value: feature.value, start: 0, end: UInt32.max)
             }
-            settings.withUnsafeMutableBufferPointer { hb_shape(font, buffer, $0.baseAddress, UInt32($0.count)) }
-            var infoCount: UInt32 = 0, positionCount: UInt32 = 0
-            guard let infos = hb_buffer_get_glyph_infos(buffer, &infoCount),
-                  let positions = hb_buffer_get_glyph_positions(buffer, &positionCount),
-                  infoCount == positionCount, infoCount > 0, infoCount <= 1024 else { throw StaticTextError.invalidShapedRun }
             let scale = size / Double(expected.unitsPerEm)
             var x = 0.0, y = 0.0, result: [RawPositionedTextGlyph] = []
-            for i in 0..<Int(infoCount) {
-                let id = infos[i].codepoint
-                guard id > 0, id < UInt32(expected.glyphCount), id <= UInt32(UInt16.max) else { throw StaticTextError.invalidShapedRun }
-                let p = positions[i]
-                let ax = Double(p.x_advance) * scale, ay = Double(p.y_advance) * scale
-                result.append(.init(id: UInt16(id), cluster: Int(infos[i].cluster), x: x + Double(p.x_offset) * scale,
-                                    y: y + Double(p.y_offset) * scale, advanceX: ax, advanceY: ay))
-                x += ax; y += ay
+            for run in ShapingRunScript.runs(text, default: script.defaultRunScript) {
+                guard let buffer = hb_buffer_create() else { throw StaticTextError.backendUnavailable }
+                defer { hb_buffer_destroy(buffer) }
+                units.withUnsafeBufferPointer {
+                    hb_buffer_add_utf16(buffer, $0.baseAddress, Int32($0.count), UInt32(run.start), Int32(run.length))
+                }
+                hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
+                hb_buffer_set_script(buffer, run.script.harfBuzz)
+                if let language = script.language {
+                    language.withCString { hb_buffer_set_language(buffer, hb_language_from_string($0, -1)) }
+                }
+                hb_buffer_set_cluster_level(buffer, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES)
+                // Default ignorables that no lookup consumed leave no glyph (as in CoreText).
+                hb_buffer_set_flags(buffer, HB_BUFFER_FLAG_REMOVE_DEFAULT_IGNORABLES)
+                settings.withUnsafeMutableBufferPointer { hb_shape(font, buffer, $0.baseAddress, UInt32($0.count)) }
+                var infoCount: UInt32 = 0, positionCount: UInt32 = 0
+                guard let infos = hb_buffer_get_glyph_infos(buffer, &infoCount),
+                      let positions = hb_buffer_get_glyph_positions(buffer, &positionCount),
+                      infoCount == positionCount, Int(infoCount) <= 1024 - result.count else { throw StaticTextError.invalidShapedRun }
+                for i in 0..<Int(infoCount) {
+                    let id = infos[i].codepoint
+                    guard id > 0, id < UInt32(expected.glyphCount), id <= UInt32(UInt16.max) else { throw StaticTextError.invalidShapedRun }
+                    let p = positions[i]
+                    let ax = Double(p.x_advance) * scale, ay = Double(p.y_advance) * scale
+                    result.append(.init(id: UInt16(id), cluster: Int(infos[i].cluster), x: x + Double(p.x_offset) * scale,
+                                        y: y + Double(p.y_offset) * scale, advanceX: ax, advanceY: ay))
+                    x += ax; y += ay
+                }
             }
+            guard !result.isEmpty else { throw StaticTextError.invalidShapedRun }
             return (result, x)
         }
     }
@@ -90,10 +118,14 @@ func withVerifiedFreeTypeFace<T>(_ face: VerifiedStaticFace,
               FT_New_Memory_Face(library, pointer, FT_Long(bytes.count), FT_Long(expected.faceIndex), &ft) == 0,
               let ft else { throw StaticTextError.invalidIdentity }
         defer { FT_Done_Face(ft) }
+        // CT-T01K: FreeType calls a face with colour bitmap strikes (sbix, CBDT) not scalable
+        // and may report unitsPerEm 0 for it (Fluent Emoji Flat). Such a face is used for its
+        // cmap and metrics only (HarfBuzz checks unitsPerEm); outlines of colour glyphs are refused.
+        let bitmapStrikes = face.raw.sfnt.tables.contains { $0.tag == "sbix" || $0.tag == "CBDT" }
         guard let name = FT_Get_Postscript_Name(ft), String(cString: name) == expected.postScriptName,
               Int(ft.pointee.num_glyphs) == expected.glyphCount,
-              Int(ft.pointee.units_per_EM) == expected.unitsPerEm,
-              ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_SCALABLE) != 0,
+              Int(ft.pointee.units_per_EM) == expected.unitsPerEm || (bitmapStrikes && ft.pointee.units_per_EM == 0),
+              ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_SCALABLE) != 0 || bitmapStrikes,
               (ft.pointee.face_flags & FT_Long(FT_FACE_FLAG_MULTIPLE_MASTERS) != 0) == (face.raw.variations != nil),
               FT_Select_Charmap(ft, FT_ENCODING_UNICODE) == 0 else { throw StaticTextError.invalidIdentity }
         if let variations = face.raw.variations {

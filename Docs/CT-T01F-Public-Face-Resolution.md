@@ -45,3 +45,14 @@ Swift-Fonts ships most families in opt-in per-category products (`FontPack<Categ
 Some families have several faces with the same weight and slope: layer fonts, the EB Garamond Initials fills, regional cuts of a collection, or cuts whose OS/2 metadata repeats a weight. Swift-Fonts then names every face of such a family by its PostScript name, for example `graffiti-treat/graffititreatfront-regular`. A style request among them fails with `ambiguousStyle(familyID:weight:slope:faces:)`, which lists the face names. `FaceRequest(…, face: "graffititreatfront-regular")` selects exactly that face, at its own weight and slope. An unknown name fails with `unknownFace`.
 
 A variable face without a `wght` axis (for example only `opsz`) serves exactly its OS/2 weight at its default location.
+
+## CT-T01K: CJK runs and emoji sequences
+
+`TextScript` gains `simplifiedChinese`, `traditionalChinese`, `japanese`, `korean` and `emoji`.
+
+- **CJK runs** accept Han, Kana, Hangul and Bopomofo plus Latin letters and CJK punctuation. The case names the language (`zh-Hans`, `zh-Hant`, `ja`, `ko`), which is passed to the backend and selects the face's regional forms through `locl`. In Source Han Sans the same `直骨` takes three different glyph sets across the four languages. The face stays the one requested (for example `sourcehansanssc-regular`); a language never changes the face.
+- **Script runs.** CoreText itemizes a line by script. The HarfBuzz backend now does the same: Han, Hiragana, Katakana, Hangul, Bopomofo, Latin and Greek runs are shaped separately with the whole text as context; characters of no one script join the run before them. Clusters stay UTF-16 offsets into the whole text.
+- **Emoji runs** (`resourceKind: .emoji`) accept emoji and the parts of their sequences: ZWJ, variation selectors, skin-tone modifiers, regional indicators, keycaps and tags. A sequence the face ligates is one glyph in one cluster; one it does not ligate keeps its parts in the same cluster (Fluent Emoji Flat has no family ligature).
+- **Default ignorables** (ZWJ, variation selectors, tags) may be unmapped in the face. Where no lookup consumes them they leave no glyph on either backend (HarfBuzz `REMOVE_DEFAULT_IGNORABLES`; CoreText's deleted glyph 0xFFFF is dropped). Any other unmapped scalar is still `missingGlyph`, for example the flags in Fluent Emoji Flat.
+- **Colour bitmap faces** (sbix, CBDT) are measured; FreeType reports them as not scalable and may report unitsPerEm 0, so its identity check accepts that for such faces only. Colour glyph outlines remain refused.
+- Expected glyphs, clusters and advances in `CJKAndEmojiShapingTests` come from HarfBuzz with the same run split; `CT-T01K-PARITY` lines are printed for the cross-backend comparison.
