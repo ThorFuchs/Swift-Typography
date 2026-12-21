@@ -27,8 +27,11 @@ extension StaticTextShaper {
         // With no language attribute CoreText uses the script's default language system,
         // which is what HarfBuzz selects for `el` (no ELL system in the font). Modern Greek
         // therefore passes no language; Latin keeps `en`. Observed on Xcode 27.2 CI.
-        if script == .latin {
-            attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = script.language
+        // CT-T01K: CJK runs pass their language, which selects the face's regional forms.
+        if script == .latin, let language = script.language {
+            attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language
+        } else if case .cjk(let language) = script {
+            attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language.rawValue
         }
         // CT-T01H: CoreText ignores an OpenType `kern` = 0 feature setting (Source Sans 3
         // A/V kept its full GPOS pair value of -14 units on Xcode 27.2 CI). A kern attribute
@@ -40,6 +43,7 @@ extension StaticTextShaper {
         let line = CTLineCreateWithAttributedString(attributed)
         let runs = CTLineGetGlyphRuns(line) as NSArray
         var result: [RawPositionedTextGlyph] = []
+        let deletedGlyph = CGGlyph(0xFFFF)
         var penX = 0.0, gridX = 0.0  // unrounded and grid pen positions (instances only)
         for item in runs {
             guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
@@ -70,7 +74,7 @@ extension StaticTextShaper {
                 var nominal = [CGSize](repeating: .zero, count: count)
                 CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &nominal, count)
                 let toUnits = Double(face.identity.unitsPerEm) / size, toPoints = size / Double(face.identity.unitsPerEm)
-                for i in 0..<count {
+                for i in 0..<count where glyphs[i] != deletedGlyph {
                     let base = (Double(nominal[i].width) * toUnits).rounded()
                     let adjust = ((Double(advances[i].width) - Double(nominal[i].width)) * toUnits).rounded()
                     let offset = ((Double(positions[i].x) - penX) * toUnits).rounded()
@@ -82,7 +86,9 @@ extension StaticTextShaper {
                 }
                 continue
             }
-            for i in 0..<count {
+            // CT-T01K: CoreText keeps a deleted default ignorable (an unconsumed ZWJ or
+            // variation selector) as glyph 0xFFFF with no advance; HarfBuzz removes it.
+            for i in 0..<count where glyphs[i] != deletedGlyph {
                 result.append(.init(id: glyphs[i], cluster: indices[i], x: Double(positions[i].x),
                     y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
             }

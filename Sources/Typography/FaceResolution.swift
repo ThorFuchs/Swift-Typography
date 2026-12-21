@@ -309,10 +309,27 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
     }
 }
 
-/// Scripts the R0 shaper accepts, one per run.
+/// The writing system of a measured run, one per call. CJK cases name the language,
+/// which selects the face's regional forms (`locl`): the same Han character can take a
+/// different glyph in Simplified Chinese, Traditional Chinese, Japanese and Korean.
+/// A CJK run may contain Latin letters and CJK punctuation; an emoji run holds emoji
+/// and their sequences (ZWJ, variation selectors, skin-tone modifiers, flags, keycaps).
 public enum TextScript: String, Hashable, Sendable, CaseIterable {
     case latin, greek
-    var internalScript: StaticTextScript { self == .latin ? .latin : .greek }
+    case simplifiedChinese, traditionalChinese, japanese, korean
+    case emoji
+
+    var internalScript: StaticTextScript {
+        switch self {
+        case .latin: .latin
+        case .greek: .greek
+        case .simplifiedChinese: .cjk(.simplifiedChinese)
+        case .traditionalChinese: .cjk(.traditionalChinese)
+        case .japanese: .cjk(.japanese)
+        case .korean: .cjk(.korean)
+        case .emoji: .emoji
+        }
+    }
 }
 
 public enum TextMeasurementError: Error, Hashable, Sendable {
