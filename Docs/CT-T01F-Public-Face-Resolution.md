@@ -56,3 +56,22 @@ A variable face without a `wght` axis (for example only `opsz`) serves exactly i
 - **Default ignorables** (ZWJ, variation selectors, tags) may be unmapped in the face. Where no lookup consumes them they leave no glyph on either backend (HarfBuzz `REMOVE_DEFAULT_IGNORABLES`; CoreText's deleted glyph 0xFFFF is dropped). Any other unmapped scalar is still `missingGlyph`, for example the flags in Fluent Emoji Flat.
 - **Colour bitmap faces** (sbix, CBDT) are measured; FreeType reports them as not scalable and may report unitsPerEm 0, so its identity check accepts that for such faces only. Colour glyph outlines remain refused.
 - Expected glyphs, clusters and advances in `CJKAndEmojiShapingTests` come from HarfBuzz with the same run split; `CT-T01K-PARITY` lines are printed for the cross-backend comparison.
+
+## Exact identity for every runtime face
+
+`FaceResolver.outlineFace(_:sha256:faceIndex:weight:resourceKind:)` is the path a pinned
+specimen or snapshot identity takes (`ref`, `sha256`, `faceIndex`). It now serves every
+runtime face of the family:
+
+- **Variable faces** bind a named instance: the default one (the face's OS/2 weight), or
+  `weight` when given. A weight without a named instance is `unavailableStyle`; a variable
+  file is still never used without an instance. Outlines and advances are the instance's,
+  the same as a style request for that face and weight.
+- **Static faces** accept only their own weight.
+- **Resource kind** `nil` (the default) accepts the family's own kind, since the bytes are
+  pinned already. A stated kind must match. Colour glyphs (COLR, CBDT, sbix, SVG) are
+  refused per glyph with `unsupportedOutline`.
+
+Measured in the Typography Gallery sweep (both profiles for the default face of each of
+the 146 runtime families): 274 of 292 cells draw; the other 18 are faces without an
+outline for the profile's scalar.
