@@ -10,11 +10,11 @@ let package = Package(
     name: "ReleaseClient",
     platforms: [.macOS(.v15), .iOS(.v18)],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", exact: "0.3.0"),
-        .package(url: "https://github.com/ThorFuchs/Swift-Typography.git", exact: "0.2.0"),
-        .package(url: "https://github.com/ThorFuchs/Swift-DesignTokens.git", exact: "0.2.1"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", exact: "0.3.1"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Typography.git", exact: "0.3.0"),
+        .package(url: "https://github.com/ThorFuchs/Swift-DesignTokens.git", exact: "0.3.0"),
         .package(url: "https://github.com/ThorFuchs/Swift-DiagramKit.git", exact: "0.3.1"),
-        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", exact: "0.1.0"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", exact: "0.2.0"),
     ],
     targets: [
         .testTarget(name: "ReleaseClientTests", dependencies: [
