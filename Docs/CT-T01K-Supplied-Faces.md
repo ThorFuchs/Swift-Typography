@@ -42,15 +42,25 @@ The 3.2 MB core bundle is the only unavoidable duplicate-free overhead for Math.
 
 ## Evidence
 
-`Integration/MathClient` (fresh SwiftPM resolution, Math 1.0.1, Fonts 0.3.0) runs Typography 0.2.0 and this candidate side by side. `.github/workflows/math-client.yml` repeats it on macOS with CoreText and runs the macOS 15 and iOS 18 Simulator floors. Results from 2026-12-21:
+`Integration/MathClient` (fresh SwiftPM resolution, Math 1.0.1, Fonts 0.3.0) runs Typography 0.2.0 and the candidate side by side. `.github/workflows/math-client.yml` repeats it on macOS with CoreText and runs the macOS 15 and iOS 18 Simulator floors. Results from 2026-12-21 ([run 50815087801](https://github.com/ThorFuchs/Swift-Typography/actions/runs/50815087801)):
 
-| Check | Linux x86_64, Swift 6.4.2, HarfBuzz 8.3.0 |
-|---|---|
-| Math `.supplied` contract | 0 accepted, 12 expected `.resources` errors (1.0.1 refuses the mode on Linux) |
-| 38 files: cmap / advances / pack outlines | 28,002 / 38,229 / 13,850, 0 issues, 0.2.0 and candidate |
-| Math SVG contours | 21 SVGs, 246 glyph uses, 85 distinct, 0 mismatches |
-| AVATAR | STIX and Plex 0 offset, KaTeX Main 0.00396 pt for A and R, T = 722/1000 |
-| Supplied bytes (candidate) | 38 of 38 equal to the catalogue face, 5 of 5 refusals typed |
-| 0.2.0 against candidate (`diff_dumps.py`) | identical: 38,229 glyphs, 180 shaped runs, metrics, names, SVG, AVATAR |
+| Check | Linux x86_64, HarfBuzz/FreeType | macOS (Xcode 27.2 host), CoreText | macOS 15.8.3 floor (candidate) | iOS 18.5 Simulator floor (0.2.0) |
+|---|---|---|---|---|
+| Math `.supplied` contract | 0 accepted, 12 `.resources` (mode refused on Linux) | 4 accepted, 8 `.resources` | 4 / 8 | 4 / 8 |
+| 38 files: cmap / advances / pack outlines | 28,002 / 38,229 / 13,850, 0 issues | same | same | same |
+| Math SVG contours, 246 glyph uses | 0 mismatches | 0 mismatches | 0 | 0 |
+| AVATAR | STIX, Plex 0; KaTeX Main 0.00396 pt; T = 722/1000 | same | same | same |
+| Supplied bytes (candidate) | 38 of 38, 5 refusals typed | same | same | pending in that run |
+| Dump comparison | 0.2.0 = candidate | 0.2.0 = candidate | identical to the macOS host | 73 contours differ from the macOS host (see below) |
 
-The Apple results are posted on the pull request and on Swift-Typography#22 once the workflow has run.
+Binaries for the floors record `minos 15.0` (macOS) and `minos 18.0` (iOS Simulator). In that run the macOS 15 job for 0.2.0 and the iOS 18 job for the candidate were still queued.
+
+### CoreText against HarfBuzz/FreeType
+
+Both backends give identical metrics, names, cmap, advances and all 180 shaped runs (glyph IDs, advances, offsets, clusters). Contours differ only for TrueType outlines and degenerate segments:
+
+1. **FreeType truncated implied on-curve points (fixed in the follow-up).** `FT_Outline_Decompose` over an unscaled outline computes the point between two off-curve points as `(a + b) / 2` in integer font units, so 95.5 became 95. Typography now scales the outline by 64 before decomposing, which keeps these points exact. `TrueTypeMidpointTests` checks five glyphs against FontTools. Linux then has 0 ink-bound differences to CoreText, down from 44, and 65 contour differences, down from 1,873.
+2. **CoreText rounds the start point of a contour that begins between two off-curve points** (KaTeX Main Bold glyph 10: 547.5 becomes 547). This covers 40 of the remaining 65. A correction needs the `glyf` point flags and is proposed as the next step. It is not a tolerance.
+3. **Zero-length segments and other start rotations**, 25 glyphs. Both backends drop zero-length closing lines that FontTools keeps. CoreText starts some contours at a different point of the same closed curve.
+4. **CoreText output depends on the OS version.** On the iOS 18.5 Simulator, 73 contours differ from the macOS host with identical advances and ink bounds. In 58 of them, zero-length segments or the contour order differ. In 15, the start point is rotated. Consumers that hash contour strings must not mix OS versions. Consumers that compare geometry are unaffected.
+5. **Swift Math Engine 1.0.1 on Linux has the same truncation as point 1.** With exact contours in Typography, 58 of the 246 SVG glyph uses differ from Math's Linux SVG. Each of them is reproduced exactly (10⁻⁸ pt) by truncating Typography's half-unit implied points. `compare_svg_contours.py` counts these separately and fails on anything else. This is a Math finding. Nothing in Math was changed.
