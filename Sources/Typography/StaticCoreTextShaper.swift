@@ -18,7 +18,8 @@ extension StaticTextShaper {
             CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features.map {
                 [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
             }] as CFDictionary))
-        guard CTFontCopyPostScriptName(font) as String == face.identity.postScriptName else { throw StaticTextError.substitutedFace }
+        // A named instance may report its own PostScript name (verifiedCoreTextFont checked it).
+        guard coreTextNameMatches(font, face) else { throw StaticTextError.substitutedFace }
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
         // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`
@@ -39,6 +40,7 @@ extension StaticTextShaper {
         let line = CTLineCreateWithAttributedString(attributed)
         let runs = CTLineGetGlyphRuns(line) as NSArray
         var result: [RawPositionedTextGlyph] = []
+        var penX = 0.0, gridX = 0.0  // unrounded and grid pen positions (instances only)
         for item in runs {
             guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
             let run = item as! CTRun
@@ -59,30 +61,98 @@ extension StaticTextShaper {
             CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
             CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
             CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+            if face.instance != nil {
+                // CT-T01J: away from the masters CoreText reports unrounded variation deltas
+                // (Plex SemiBold `e`: 558.165 units). The OpenType model, the instancer and
+                // HarfBuzz round per glyph: the HVAR-varied advance, and separately each
+                // GPOS adjustment. Restore that font-unit grid: nominal advance from the
+                // font, layout adjustment as the remainder, each rounded on its own.
+                var nominal = [CGSize](repeating: .zero, count: count)
+                CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &nominal, count)
+                let toUnits = Double(face.identity.unitsPerEm) / size, toPoints = size / Double(face.identity.unitsPerEm)
+                for i in 0..<count {
+                    let base = (Double(nominal[i].width) * toUnits).rounded()
+                    let adjust = ((Double(advances[i].width) - Double(nominal[i].width)) * toUnits).rounded()
+                    let offset = ((Double(positions[i].x) - penX) * toUnits).rounded()
+                    let advance = (base + adjust) * toPoints
+                    result.append(.init(id: glyphs[i], cluster: indices[i], x: gridX + offset * toPoints,
+                        y: (Double(positions[i].y) * toUnits).rounded() * toPoints, advanceX: advance, advanceY: 0))
+                    penX += Double(advances[i].width)
+                    gridX += advance
+                }
+                continue
+            }
             for i in 0..<count {
                 result.append(.init(id: glyphs[i], cluster: indices[i], x: Double(positions[i].x),
                     y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
             }
         }
-        return (result, CTLineGetTypographicBounds(line, nil, nil, nil))
+        return (result, face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
     }
+}
+
+private enum CoreTextTag {
+    static func tagNumber(_ tag: String) -> UInt32 { tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) } }
+}
+
+/// The PostScript name CoreText reports for a verified face. A named instance may report its
+/// own name (fvar postScriptNameID). An instance without one (Inter, Oswald, Roboto Slab and
+/// others set 0xFFFF) gets a name CoreText derives itself, which no table states; there the
+/// name is not evidence, and identity rests on the checks that follow it in
+/// `verifiedCoreTextFont`: glyph count, unitsPerEm, every applied axis coordinate and the
+/// outline, cmap, hmtx and layout table bytes.
+func coreTextNameMatches(_ font: CTFont, _ face: VerifiedStaticFace) -> Bool {
+    if let instance = face.instance, instance.postScriptName == nil { return true }
+    let names = [face.identity.postScriptName, face.instance?.postScriptName].compactMap { $0 }
+    return names.contains(CTFontCopyPostScriptName(font) as String)
 }
 
 /// This exact-byte verification is shared by shaping and outline extraction.
 /// The caller uses the returned font synchronously; it is never registered.
 func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
     let expected = face.identity
-    guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
-          graphics.postScriptName as String? == expected.postScriptName,
-          graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount,
-          let descriptor = CTFontManagerCreateFontDescriptorFromData(face.bytes as CFData) else {
-        throw StaticTextError.invalidIdentity
+    // A collection yields one descriptor per face, in collection order; a single font one.
+    let descriptors = (CTFontManagerCreateFontDescriptorsFromData(face.bytes as CFData) as? [CTFontDescriptor]) ?? []
+    guard Int(expected.faceIndex) < descriptors.count else { throw StaticTextError.invalidIdentity }
+    let descriptor = descriptors[Int(expected.faceIndex)]
+    if expected.faceIndex == 0, face.bytes.prefix(4) != Data("ttcf".utf8) {
+        guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
+              graphics.postScriptName as String? == expected.postScriptName,
+              graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount else {
+            throw StaticTextError.invalidIdentity
+        }
     }
-    let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
-    guard CTFontCopyPostScriptName(font) as String == expected.postScriptName,
+    // CT-T01J: a variable face is only ever drawn at its explicit named instance; every
+    // axis is set, and the font CoreText returns must report exactly those coordinates.
+    guard (face.raw.variations == nil) == (face.instance == nil) else { throw StaticTextError.unsupportedParameters }
+    let font: CTFont
+    if let instance = face.instance {
+        let variation = Dictionary(uniqueKeysWithValues: instance.coordinates.map {
+            (NSNumber(value: CoreTextTag.tagNumber($0.tag)), NSNumber(value: $0.value))
+        })
+        // CoreText applies automatic optical sizing (opsz = point size) on top of an explicit
+        // variation; pin it to the instance's own opsz, or switch it off, so the drawn
+        // coordinates are exactly the instance's at every size.
+        let opticalSize: Any = instance.value("opsz").map { NSNumber(value: $0) } ?? ("none" as NSString)
+        let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor,
+            [kCTFontVariationAttribute: variation as NSDictionary,
+             kCTFontOpticalSizeAttribute: opticalSize] as CFDictionary)
+        font = CTFontCreateWithFontDescriptor(varied, size, nil)
+    } else {
+        font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+    guard coreTextNameMatches(font, face),
           Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
-          CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity,
-          (CTFontCopyVariation(font).map { CFDictionaryGetCount($0) } ?? 0) == 0 else {
+          CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity else {
+        throw StaticTextError.substitutedFace
+    }
+    let applied = (CTFontCopyVariation(font) as NSDictionary?) as? [NSNumber: NSNumber] ?? [:]
+    if let instance = face.instance, let axes = face.raw.variations?.axes {
+        for (axis, coordinate) in zip(axes, instance.coordinates) {
+            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue) == coordinate.value
+            else { throw StaticTextError.substitutedFace }
+        }
+    } else if !applied.isEmpty {
         throw StaticTextError.substitutedFace
     }
     // Verify actual outline, mapping, metrics and layout table bytes against

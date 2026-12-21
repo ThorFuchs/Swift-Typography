@@ -10,7 +10,7 @@ Priority 4 of the engine plan; consumer contract for [CT-D01](https://github.com
 | `FaceRequest` | query, weight 1…1000, `FontSlope` (upright/italic/oblique), size + `FontSizeUnit` (point, cssPixel at 96 px = 72 pt), `FontResourceKind` (default `.text`). Codable with validation; omitted fields default to 400 / upright / point / text. `init(FontReference, size:)` keeps legacy family-ID meaning |
 | `FaceResolver` | `bundled()` or `init(catalog: FontCatalog)`; `resolve(_:) throws(FaceSelectionError) -> ResolvedFace`; `measure(_:script:with:) throws(TextMeasurementError) -> TextMeasurement` |
 | `ResolvedFace` | family ID, canonical selector (selector queries only), family version, face ID, SHA-256, face index, PostScript name, weight, slope, unitsPerEm, size in points, hhea ascender/descender/line gap and x-height in points. No path or URL |
-| `FaceSelectionError` | `unknown`, `catalogOnly`, `sourceOnly`, `unsupportedResourceKind`, `unavailableStyle`, `invalidProvider`, `unreadableFace`, `invalidFaceBytes(hashMismatch / identityMismatch / unsupportedFace)` |
+| `FaceSelectionError` | `unknown`, `catalogOnly`, `sourceOnly`, `packNotLinked`, `unsupportedResourceKind`, `unavailableStyle`, `unknownFace`, `ambiguousStyle`, `invalidProvider`, `unreadableFace`, `invalidFaceBytes(hashMismatch / identityMismatch / unsupportedFace)` |
 | `TextMeasurementError` | `selection(…)`, `unsupportedScalar`, `missingGlyph`, `unsupportedRequest`, `backendFailure` |
 
 Not expressible yet, by design: variation axes, letter spacing, fallback lists, line-height policy. Explicit OpenType features arrived in CT-T01H (`Docs/CT-T01H-OpenType-Features.md`). Line height and letter spacing stay token values in DesignTokens; Typography reports raw metrics only.
@@ -37,3 +37,11 @@ A theme can store `FaceRequest` directly as JSON next to the DTCG `fontFamily` l
 ## Holds
 
 No cache (bytes are read and verified per call), single-line single-script runs only, Greek `locl` glyph-ID parity HOLD from CT-T01E, no DesignTokens code change in this slice, no release.
+
+## Runtime packs and named faces
+
+Swift-Fonts ships most families in opt-in per-category products (`FontPack<Category>`, or `AllFontPacks`). A family whose pack is not linked resolves to `packNotLinked(familyID:pack:)`; nothing is substituted.
+
+Some families have several faces with the same weight and slope: layer fonts, the EB Garamond Initials fills, regional cuts of a collection, or cuts whose OS/2 metadata repeats a weight. Swift-Fonts then names every face of such a family by its PostScript name, for example `graffiti-treat/graffititreatfront-regular`. A style request among them fails with `ambiguousStyle(familyID:weight:slope:faces:)`, which lists the face names. `FaceRequest(…, face: "graffititreatfront-regular")` selects exactly that face, at its own weight and slope. An unknown name fails with `unknownFace`.
+
+A variable face without a `wght` axis (for example only `opsz`) serves exactly its OS/2 weight at its default location.

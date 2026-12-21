@@ -9,6 +9,23 @@ extension StaticGlyphOutliner {
         try withFreeTypeContourLoader(face, size: run.sizePoints) { try collect(run, load: $0) }
     }
 
+    /// CT-T01J: advance of a glyph at the face's named instance, in font units. FreeType's
+    /// unscaled load applies gvar/HVAR exactly as the fontTools instancer does (checked on
+    /// IBM Plex Sans 3.201 at wght 700: outlines and advances identical).
+    static func freeTypeInstanceAdvances(_ face: VerifiedStaticFace, glyphs: [UInt16]) throws -> [UInt16: Double] {
+        try withVerifiedFreeTypeFace(face) { ft, _ in
+            var result: [UInt16: Double] = [:]
+            for id in Set(glyphs) {
+                let flags = FT_Int32(FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP)
+                guard FT_Load_Glyph(ft, FT_UInt(id), flags) == 0, let slot = ft.pointee.glyph else {
+                    throw StaticOutlineError.unsupportedOutline
+                }
+                result[id] = Double(slot.pointee.advance.x)
+            }
+            return result
+        }
+    }
+
     /// Unscaled, unhinted FreeType outlines multiplied once by `size / unitsPerEm`.
     static func withFreeTypeContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
                                              _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {

@@ -27,11 +27,13 @@ extension FontReference {
 }
 
 /// Recognized-but-unusable states. Neither carries a face or a file path.
-enum ProviderFamilyState: String, Hashable, Sendable {
+enum ProviderFamilyState: Hashable, Sendable {
     /// Known catalogue identity without verified source.
     case catalogOnly
     /// Source custodied in Swift-Fonts but not part of the runtime projection.
     case sourceOnly
+    /// Runtime-present in the opt-in Swift-Fonts pack `pack`, which this process does not link.
+    case packNotLinked(pack: String)
 }
 
 /// One immutable face of a runtime-present family, as the provider declares it.
@@ -41,7 +43,7 @@ struct ProviderFaceDescriptor: Hashable, Sendable {
     /// Relative to the provider's validated resource root.
     let resourcePath: String
     let identity: StaticFaceIdentity
-    /// Variation axis tags. Non-empty means a variable face, which R0 never selects.
+    /// Variation axis tags. Non-empty means a variable face, selected only through a named instance (CT-T01J).
     let variationAxes: [String]
 
     init(faceID: String, resourcePath: String, identity: StaticFaceIdentity, variationAxes: [String] = []) {
@@ -79,11 +81,15 @@ struct StaticFaceRequest: Hashable, Sendable {
     let query: FaceQuery
     let resourceKind: FontResourceKind
     let parameters: TextRunParameters
+    /// A named face of the family (the part of the face ID after `<family>/`). When set,
+    /// it selects exactly that face, and weight and slope are taken from it.
+    let face: String?
 
-    init(_ query: FaceQuery, resourceKind: FontResourceKind = .text, parameters: TextRunParameters) {
+    init(_ query: FaceQuery, resourceKind: FontResourceKind = .text, parameters: TextRunParameters, face: String? = nil) {
         self.query = query
         self.resourceKind = resourceKind
         self.parameters = parameters
+        self.face = face
     }
 
     /// Legacy `FontReference` → family-ID request at the reference's own weight/italic.
@@ -101,6 +107,10 @@ enum FaceSelectionFailure: Error, Equatable, Sendable {
     case unavailable(familyID: String, state: ProviderFamilyState)
     case unsupportedResourceKind(familyID: String, requested: FontResourceKind, actual: FontResourceKind)
     case unavailableStyle(familyID: String, weight: Int, slope: RequestedFontSlope)
+    /// The family has no face of that name.
+    case unknownFace(familyID: String, face: String)
+    /// Several static faces share this weight and slope; the request must name one.
+    case ambiguousStyle(familyID: String, weight: Int, slope: RequestedFontSlope, faces: [String])
     case unsupportedAxes(faceID: String, tags: [String])
     case unsupportedFeatures(faceID: String, tags: [String])
     /// The provider answer itself violates the contract (duplicates, unsafe path, ambiguity).
@@ -148,25 +158,99 @@ enum StaticFaceSelector {
         }
         try validate(family, for: request.query)
 
+        if let name = request.face {
+            return try selectNamed(name, in: family, request, from: provider)
+        }
         let p = request.parameters
         let matches = family.faces.filter {
             $0.variationAxes.isEmpty && $0.identity.weight == p.weight && $0.identity.slope == p.slope
         }
-        guard let descriptor = matches.first else {
+        if matches.count > 1 {
+            throw .ambiguousStyle(familyID: family.familyID, weight: p.weight, slope: p.slope,
+                                  faces: matches.map { faceName($0.faceID, of: family) })
+        }
+        if let descriptor = matches.first {
+            guard p.axes.isEmpty else {
+                throw .unsupportedAxes(faceID: descriptor.faceID, tags: p.axes.map(\.tag.rawValue))
+            }
+            let face = try verifiedFace(descriptor, in: family, from: provider)
+            return try selected(face, descriptor, family, request)
+        }
+        // CT-T01J: no static cut, so the one variable face of this slope may serve the
+        // weight through its own named instance; other axes stay at their defaults. A
+        // variable face without `wght` serves only its own OS/2 weight, at its default.
+        guard let descriptor = family.faces.first(where: {
+            !$0.variationAxes.isEmpty && $0.identity.slope == p.slope
+                && ($0.variationAxes.contains("wght") || $0.identity.weight == p.weight)
+        }) else {
             throw .unavailableStyle(familyID: family.familyID, weight: p.weight, slope: p.slope)
         }
-        // validate() already rejected duplicate static weight/slope pairs.
-        guard p.axes.isEmpty else {
-            throw .unsupportedAxes(faceID: descriptor.faceID, tags: p.axes.map(\.tag.rawValue))
+        let file = try verifiedFace(descriptor, in: family, from: provider)
+        guard file.raw.variations?.axes.map(\.tag) == descriptor.variationAxes else {
+            throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity)
         }
+        guard let face = file.namedInstance(weight: p.weight) else {
+            throw .unavailableStyle(familyID: family.familyID, weight: p.weight, slope: p.slope)
+        }
+        let refused = p.axes.filter { face.instance?.value($0.tag.rawValue) != $0.value }
+        guard refused.isEmpty else {
+            throw .unsupportedAxes(faceID: descriptor.faceID, tags: refused.map(\.tag.rawValue))
+        }
+        return try selected(face, descriptor, family, request)
+    }
+
+    /// A face selected by name: exactly that descriptor, at its own weight and slope. A
+    /// variable face serves its named instance at the requested weight, as by style.
+    private static func selectNamed(_ name: String, in family: ProviderFamily, _ request: StaticFaceRequest,
+                                    from provider: some StaticFaceProvider) throws(FaceSelectionFailure) -> SelectedStaticFace {
+        guard let descriptor = family.faces.first(where: { $0.faceID == "\(family.familyID)/\(name)" }) else {
+            throw .unknownFace(familyID: family.familyID, face: name)
+        }
+        let p = request.parameters
+        let weight = descriptor.variationAxes.isEmpty ? descriptor.identity.weight : p.weight
+        let parameters: TextRunParameters
+        do {
+            parameters = try TextRunParameters(weight: weight, slope: descriptor.identity.slope, size: p.sizePoints,
+                                               unit: .point, letterSpacingPoints: p.letterSpacingPoints,
+                                               axes: p.axes, features: p.features)
+        } catch { throw .invalidProviderResult("named face \(descriptor.faceID) out of range") }
+        let named = StaticFaceRequest(request.query, resourceKind: request.resourceKind, parameters: parameters)
+        let file = try verifiedFace(descriptor, in: family, from: provider)
+        if descriptor.variationAxes.isEmpty {
+            guard parameters.axes.isEmpty else {
+                throw .unsupportedAxes(faceID: descriptor.faceID, tags: parameters.axes.map(\.tag.rawValue))
+            }
+            return try selected(file, descriptor, family, named)
+        }
+        guard file.raw.variations?.axes.map(\.tag) == descriptor.variationAxes else {
+            throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity)
+        }
+        guard let face = file.namedInstance(weight: weight) else {
+            throw .unavailableStyle(familyID: family.familyID, weight: weight, slope: descriptor.identity.slope)
+        }
+        let refused = parameters.axes.filter { face.instance?.value($0.tag.rawValue) != $0.value }
+        guard refused.isEmpty else { throw .unsupportedAxes(faceID: descriptor.faceID, tags: refused.map(\.tag.rawValue)) }
+        return try selected(face, descriptor, family, named)
+    }
+
+    private static func faceName(_ faceID: String, of family: ProviderFamily) -> String {
+        String(faceID.dropFirst(family.familyID.count + 1))
+    }
+
+    private static func verifiedFace(_ descriptor: ProviderFaceDescriptor, in family: ProviderFamily,
+                                     from provider: some StaticFaceProvider) throws(FaceSelectionFailure) -> VerifiedStaticFace {
         let bytes: Data
         do { bytes = try provider.bytes(of: descriptor, in: family) }
         catch { throw .unreadableFace(faceID: descriptor.faceID) }
-        let face: VerifiedStaticFace
-        do { face = try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
+        do { return try VerifiedStaticFace(bytes: bytes, expected: descriptor.identity) }
         catch let error as StaticTextError { throw .invalidFaceBytes(faceID: descriptor.faceID, error) }
         catch { throw .invalidFaceBytes(faceID: descriptor.faceID, .invalidIdentity) }
+    }
+
+    private static func selected(_ face: VerifiedStaticFace, _ descriptor: ProviderFaceDescriptor, _ family: ProviderFamily,
+                                 _ request: StaticFaceRequest) throws(FaceSelectionFailure) -> SelectedStaticFace {
         // CT-T01H: features are checked against the verified face's own GSUB/GPOS lists.
+        let p = request.parameters
         let unsupported = StaticFeaturePolicy.unsupported(p.features, faceTags: face.raw.layoutFeatureTags)
         guard unsupported.isEmpty else { throw .unsupportedFeatures(faceID: descriptor.faceID, tags: unsupported) }
         return SelectedStaticFace(query: request.query, familyID: family.familyID,
@@ -224,16 +308,26 @@ enum StaticFaceSelector {
             throw .invalidProviderResult("selector answer without canonical selector")
         }
         var faceIDs = Set<String>(), paths = Set<String>(), styles = Set<String>()
+        var variableSlopes = Set<RequestedFontSlope>()
         for face in family.faces {
             guard !face.faceID.isEmpty, faceIDs.insert(face.faceID).inserted else {
                 throw .invalidProviderResult("duplicate or empty face ID \(face.faceID)")
             }
-            guard isSafeRelativePath(face.resourcePath), paths.insert(face.resourcePath).inserted else {
+            // A collection contributes one descriptor per face index of the same file.
+            guard isSafeRelativePath(face.resourcePath),
+                  paths.insert("\(face.resourcePath)#\(face.identity.faceIndex)").inserted else {
                 throw .invalidProviderResult("unsafe or duplicate path for \(face.faceID)")
             }
+            guard face.faceID.hasPrefix("\(family.familyID)/"), face.faceID.count > family.familyID.count + 1 else {
+                throw .invalidProviderResult("face \(face.faceID) outside family \(family.familyID)")
+            }
             if face.variationAxes.isEmpty {
-                guard styles.insert("\(face.identity.weight)/\(face.identity.slope)").inserted else {
-                    throw .invalidProviderResult("ambiguous static style \(face.identity.weight) \(face.identity.slope)")
+                // Equal static styles are allowed: Swift-Fonts then names every face of the
+                // family, and a style request among them is `ambiguousStyle`, never a pick.
+                styles.insert("\(face.identity.weight)/\(face.identity.slope)")
+            } else {
+                guard variableSlopes.insert(face.identity.slope).inserted else {
+                    throw .invalidProviderResult("ambiguous variable face for \(face.identity.slope)")
                 }
             }
         }
@@ -243,7 +337,9 @@ enum StaticFaceSelector {
     static func isSafeRelativePath(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard !path.isEmpty, !path.hasPrefix("/"), !path.contains(":"),
-              path.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7F && $0 != 0x5C }) else { return false }
-        return parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+              path.utf8.allSatisfy({ $0 >= 0x20 && $0 < 0x7F && $0 != 0x5C }) else { return false }
+        // Inner spaces occur in upstream file names ("Deftone Stylus.otf"); a component
+        // never starts or ends with one.
+        return parts.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." && $0.first != " " && $0.last != " " }
     }
 }

@@ -25,7 +25,7 @@ struct QualifiedProjection: Sendable {
     /// `blackletter.fraktur` / `unifrakturmaguntia`.
     let fraktur: ProviderAvailability
 
-    enum ProviderAvailability: String, Sendable { case catalogOnly, sourceOnly }
+    enum ProviderAvailability: String, Sendable { case catalogOnly, sourceOnly, runtime }
 
     /// Keyed by SHA-256 of the projection file.
     static let known: [String: QualifiedProjection] = [
@@ -47,6 +47,15 @@ struct QualifiedProjection: Sendable {
         "dd2c919ab9b6967bb665dd0359599683c3c61eabae7122a10c3fec8efac105ea": .init(
             fontsCommit: "eeec3d3bfc1b04a1316119268e320b91f231d8f6", catalogCommit: "3576d12a36bf21f71c040cc76f0ff9fbe98ce2c5",
             runtime: 5, sourceOnly: 144, catalogOnly: 0, fraktur: .sourceOnly),   // W24 (Swift-Fonts#26): no catalogOnly row left
+        "490697f53ec929dd9f67d587ad8a0434ddc4affbcbaa5660795a57a2e398a506": .init(
+            fontsCommit: "41f54acca8f43d5450592c1c0df9467772e0c4cf", catalogCommit: "2c59b951a2b29870a573bd828e5ab6e9f0383f6d",
+            runtime: 6, sourceOnly: 136, catalogOnly: 7, fraktur: .sourceOnly),   // Swift-Fonts#28 candidate: + ibm-plex-sans (variable)
+        "181423c7017f39a31059382dd32cbc556df5015003e49b23c37de822bddbb61a": .init(
+            fontsCommit: "8ea76fee2a35e813ea393f502d5bd26d7b844f6b", catalogCommit: "f86cb1d72c50ec07afeefc8bcd18e99eac291957",
+            runtime: 142, sourceOnly: 7, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts#29 candidate: 5 core + 137 in packs
+        "cbd77a7f8b2b20ea0143e636156ca67c2734bcae440dc1471081784a81f0242a": .init(
+            fontsCommit: "b6f6d64e9667468b60346bb034009336c33412d9", catalogCommit: "b129f74a8e6085cc4c61d678653e1c6ddad8aee3",
+            runtime: 146, sourceOnly: 3, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts#29: + 4 families with named faces
     ]
 
     static var bundledProjectionURL: URL { FontLibrary.directory.appendingPathComponent("catalog-projection.json") }
@@ -165,6 +174,8 @@ enum ProjectionFixture {
             case .runtime: counts["runtime", default: 0] += 1
             case .sourceOnly: counts["sourceOnly", default: 0] += 1
             case .catalogOnly: counts["catalogOnly", default: 0] += 1
+            // The tests link AllFontPacks, so no packed family may be unlinked here.
+            case .packNotLinked: Issue.record("\(entry.familyID) is packed but its pack is not linked")
             case .unknown: Issue.record("\(entry.familyID) listed but unknown")
             }
         }
@@ -182,12 +193,17 @@ enum ProjectionFixture {
         #expect(resolver.projection == FontProjectionIdentity(catalogRevision: "R1-VENDOR-R0", catalogCommit: expected.catalogCommit))
         #expect(counts["runtime", default: 0] == expected.runtime && counts["sourceOnly", default: 0] == expected.sourceOnly &&
                 counts["catalogOnly", default: 0] == expected.catalogOnly, "\(counts)")
-        let fraktur: FaceSelectionError = expected.fraktur == .catalogOnly
-            ? .catalogOnly(familyID: "unifrakturmaguntia") : .sourceOnly(familyID: "unifrakturmaguntia")
+        let fraktur: FaceSelectionError? = switch expected.fraktur {
+        case .catalogOnly: .catalogOnly(familyID: "unifrakturmaguntia")
+        case .sourceOnly: .sourceOnly(familyID: "unifrakturmaguntia")
+        case .runtime: nil
+        }
         #expect(observed == fraktur)
         #expect(publicFailure(resolver, .familyID("unifrakturmaguntia")) == fraktur)
-        // Runtime identities are the same in every qualified revision.
-        #expect(catalog.runtimeFamilies.map(\.entry.familyID.rawValue) ==
-                ["source-sans-3", "cascadia-mono", "ornaments.classic", "ornaments.historical", "ornaments.flourish"])
+        // The original runtime identities stay in every qualified revision; a candidate adds,
+        // never replaces (Swift-Fonts#28 adds ibm-plex-sans).
+        let original = ["source-sans-3", "cascadia-mono", "ornaments.classic", "ornaments.historical", "ornaments.flourish"]
+        let runtime = catalog.runtimeFamilies.map(\.entry.familyID.rawValue)
+        #expect(Array(runtime.filter(original.contains)) == original && runtime.count == expected.runtime)
     }
 }

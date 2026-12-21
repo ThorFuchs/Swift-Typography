@@ -10,6 +10,19 @@ extension StaticGlyphOutliner {
         try withCoreTextContourLoader(face, size: run.sizePoints) { try collect(run, load: $0) }
     }
 
+    /// CT-T01J: advance of a glyph at the face's named instance, in font units (CTFont at
+    /// one em = unitsPerEm points, so CoreText's HVAR-applied advance needs no rescaling).
+    static func coreTextInstanceAdvances(_ face: VerifiedStaticFace, glyphs: [UInt16]) throws -> [UInt16: Double] {
+        let font = try verifiedCoreTextFont(face, size: Double(face.identity.unitsPerEm))
+        var result: [UInt16: Double] = [:]
+        for id in Set(glyphs) {
+            var glyph = CGGlyph(id), advance = CGSize.zero
+            _ = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
+            result[id] = Double(advance.width)
+        }
+        return result
+    }
+
     /// One verified CTFont at `size` points; the loader returns local y-up contours in points.
     static func withCoreTextContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
                                              _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {

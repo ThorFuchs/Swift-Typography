@@ -115,8 +115,8 @@ private func failure(_ r: StaticFaceRequest, _ p: (any StaticFaceProvider)? = ni
         #expect(try failure(try request(q)) == .unknown(q))
     }
     // Known, but no runtime face and no path.
-    #expect(try failure(try request(.selector("sans.plex"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
-    #expect(try failure(try request(.familyID("ibm-plex-sans"))) == .unavailable(familyID: "ibm-plex-sans", state: .sourceOnly))
+    #expect(try failure(try request(.selector("effects.highlight"))) == .unavailable(familyID: "zilla-slab-highlight", state: .sourceOnly))
+    #expect(try failure(try request(.familyID("zilla-slab-highlight"))) == .unavailable(familyID: "zilla-slab-highlight", state: .sourceOnly))
     // Revision-dependent availability (blackletter.fraktur changed catalogOnly → sourceOnly at the same
     // catalogue revision string) is pinned per projection digest in CatalogAvailabilityTests.
     // Exact weight/slope only: no nearest cut, no synthetic italic or bold.
@@ -209,17 +209,33 @@ private func sourceSansFace(_ p: FontCatalogFaceProvider, _ faceID: String) -> P
     let duplicate = Tampered(base: real, familyID: "cascadia-mono") { faces in
         faces + [with(faces[0], id: "cascadia-mono/regular-2", path: "CascadiaMono/Copy.otf")]
     }
-    guard case .invalidProviderResult = try failure(try request(.selector("mono.default")), duplicate) else {
-        Issue.record("ambiguous static style must be a provider error"); return
+    // Two static faces with one weight and slope: a style request names none of them and
+    // is refused; nothing is picked (Swift-Fonts names such faces by PostScript name).
+    #expect(try failure(try request(.selector("mono.default")), duplicate) ==
+            .ambiguousStyle(familyID: "cascadia-mono", weight: 400, slope: .upright, faces: ["regular", "regular-2"]))
+    let samePath = Tampered(base: real, familyID: "cascadia-mono") { faces in
+        faces + [with(faces[0], id: "cascadia-mono/regular-2")]
+    }
+    guard case .invalidProviderResult = try failure(try request(.selector("mono.default")), samePath) else {
+        Issue.record("one file and face index under two face IDs must be a provider error"); return
     }
     for unsafe in ["/etc/passwd", "../x.otf", "a//b.otf", "a/./b.otf", "file:///x.otf", "a\\b.otf", ""] {
         #expect(!StaticFaceSelector.isSafeRelativePath(unsafe))
     }
     #expect(StaticFaceSelector.isSafeRelativePath("SourceSans3/SourceSans3-Regular.otf"))
-    // A variable descriptor is never chosen for a static request.
+    // A descriptor that claims axes the file does not have is caught at the bytes (CT-T01J).
     let variable = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wght"]) } }
     #expect(try failure(try request(.selector("mono.default")), variable) ==
-            .unavailableStyle(familyID: "cascadia-mono", weight: 400, slope: .upright))
+            .invalidFaceBytes(faceID: "cascadia-mono/regular", .invalidIdentity))
+    // A variable descriptor without `wght` serves only its own weight, and its claimed axes
+    // are still checked against the bytes.
+    let widthOnly = Tampered(base: real, familyID: "cascadia-mono") { faces in faces.map { with($0, axes: ["wdth"]) } }
+    #expect(try failure(try request(.selector("mono.default")), widthOnly) ==
+            .invalidFaceBytes(faceID: "cascadia-mono/regular", .invalidIdentity))
+    #expect(try failure(try request(.selector("mono.default"), weight: 700), widthOnly) ==
+            .unavailableStyle(familyID: "cascadia-mono", weight: 700, slope: .upright))
+    #expect(StaticFaceSelector.isSafeRelativePath("deftone-stylus/Deftone Stylus.otf"))
+    #expect(!StaticFaceSelector.isSafeRelativePath("a/ b.otf") && !StaticFaceSelector.isSafeRelativePath("a /b.otf"))
 }
 
 @Test func selectionIsDeterministicAcrossRepeatedCalls() throws {

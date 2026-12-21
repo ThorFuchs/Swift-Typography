@@ -94,10 +94,13 @@ public enum FaceRequestError: Error, Hashable, Sendable {
     case invalidSize
     /// Not four printable ASCII bytes, a duplicate tag, or a value other than 0 or 1.
     case invalidFeature(String)
+    /// Not a face-name identifier (lowercase ASCII letters and digits joined by `-` or `.`).
+    case invalidFace(String)
 }
 
-/// One exact face request. Variation axes and fallback lists are refused by the
-/// engine until qualified, so they are not expressible here. Explicit OpenType
+/// One exact face request. Arbitrary variation coordinates and fallback lists are not
+/// expressible: a variable face serves only the named instance whose `wght` equals
+/// `weight`, with every other axis at its default (CT-T01J). Explicit OpenType
 /// features are checked against the resolved face (CT-T01H).
 public struct FaceRequest: Hashable, Sendable, Codable {
     public let query: FontQuery
@@ -109,11 +112,22 @@ public struct FaceRequest: Hashable, Sendable, Codable {
     public let resourceKind: FontResourceKind
     /// Sorted by tag; empty means the backend defaults.
     public let features: [FontFeatureSetting]
+    /// A named face: the part of a Swift-Fonts face ID after `<family>/`, for example
+    /// `graffititreatfront-regular`. It selects exactly that face; `weight` and `slope`
+    /// are then the face's own (a variable face still uses `weight` for its instance).
+    /// Needed only for families whose faces share a weight and slope.
+    public let face: String?
 
     public init(_ query: FontQuery, weight: Int = 400, slope: FontSlope = .upright, size: Double,
                 unit: FontSizeUnit = .point, resourceKind: FontResourceKind = .text,
-                features: [FontFeatureSetting] = []) throws(FaceRequestError) {
+                features: [FontFeatureSetting] = [], face: String? = nil) throws(FaceRequestError) {
         guard (1...1000).contains(weight) else { throw .invalidWeight(weight) }
+        if let face {
+            let parts = face.split(separator: ".", omittingEmptySubsequences: false)
+                .flatMap { $0.split(separator: "-", omittingEmptySubsequences: false) }
+            guard !face.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) } })
+            else { throw .invalidFace(face) }
+        }
         var seen = Set<String>()
         for f in features {
             guard f.tag.utf8.count == 4, f.tag.utf8.allSatisfy({ (0x20...0x7E).contains($0) }),
@@ -128,6 +142,7 @@ public struct FaceRequest: Hashable, Sendable, Codable {
         self.unit = unit
         self.resourceKind = resourceKind
         self.features = features.sorted { $0.tag < $1.tag }
+        self.face = face
     }
 
     /// A legacy `FontReference` always names a family ID, at its own weight and italic flag.
@@ -139,7 +154,7 @@ public struct FaceRequest: Hashable, Sendable, Codable {
     /// Physical points.
     public var sizePoints: Double { unit == .cssPixel ? size * 0.75 : size }
 
-    private enum Key: String, CodingKey { case query, weight, slope, size, unit, resourceKind, features }
+    private enum Key: String, CodingKey { case query, weight, slope, size, unit, resourceKind, features, face }
 
     /// Decoding validates like the initializer; omitted fields take the documented defaults
     /// (weight 400, upright, points, text).
@@ -151,7 +166,8 @@ public struct FaceRequest: Hashable, Sendable, Codable {
                       size: try c.decode(Double.self, forKey: .size),
                       unit: try c.decodeIfPresent(FontSizeUnit.self, forKey: .unit) ?? .point,
                       resourceKind: try c.decodeIfPresent(FontResourceKind.self, forKey: .resourceKind) ?? .text,
-                      features: try c.decodeIfPresent([FontFeatureSetting].self, forKey: .features) ?? [])
+                      features: try c.decodeIfPresent([FontFeatureSetting].self, forKey: .features) ?? [],
+                      face: try c.decodeIfPresent(String.self, forKey: .face))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -163,12 +179,23 @@ public struct FaceRequest: Hashable, Sendable, Codable {
         try c.encode(unit, forKey: .unit)
         try c.encode(resourceKind, forKey: .resourceKind)
         if !features.isEmpty { try c.encode(features, forKey: .features) }
+        try c.encodeIfPresent(face, forKey: .face)
     }
 
     func parameters() throws -> TextRunParameters {
         try TextRunParameters(weight: weight, slope: slope.internalSlope, size: size,
                               unit: unit == .cssPixel ? .cssPixel : .point,
                               features: try features.map { .init(tag: try OpenTypeRequestTag($0.tag), value: UInt32($0.value)) })
+    }
+}
+
+/// One coordinate of a variable face's named instance.
+public struct FontAxisValue: Hashable, Sendable, Codable {
+    public let tag: String
+    public let value: Double
+    public init(_ tag: String, _ value: Double) {
+        self.tag = tag
+        self.value = value
     }
 }
 
@@ -186,12 +213,21 @@ public struct ResolvedFace: Hashable, Sendable {
     /// Lowercase hex SHA-256 of the face file; with `faceIndex` the exact identity.
     public let sha256: String
     public let faceIndex: UInt32
+    /// PostScript name of the face file (name ID 6).
     public let postScriptName: String
+    /// Weight of what is drawn: the face's own, or the named instance's `wght`.
     public let weight: Int
     public let slope: FontSlope
+    /// CT-T01J: for a variable face, every axis coordinate of the applied named instance
+    /// in `fvar` order; empty for a static face. With `faceID`/`sha256`/`faceIndex` this is
+    /// the identity of what is drawn, so cache keys must include it.
+    public let variation: [FontAxisValue]
+    /// The named instance's own PostScript name (for example `IBMPlexSans-SemiBold`), when recorded.
+    public let instancePostScriptName: String?
     public let unitsPerEm: Int
     public let sizePoints: Double
     /// hhea metrics in points, baseline y-up (descender is negative). Not a line-height policy.
+    /// `xHeight` is nil for a named instance whose `MVAR` varies it (not applied in R0).
     public let ascender: Double
     public let descender: Double
     public let lineGap: Double
@@ -207,14 +243,16 @@ public struct ResolvedFace: Hashable, Sendable {
         sha256 = id.sha256
         faceIndex = id.faceIndex
         postScriptName = id.postScriptName
-        weight = id.weight
+        weight = s.face.effectiveWeight
         slope = FontSlope(id.slope)
+        variation = s.face.instance?.coordinates.map { FontAxisValue($0.tag, $0.value) } ?? []
+        instancePostScriptName = s.face.instance?.postScriptName
         unitsPerEm = id.unitsPerEm
         sizePoints = s.parameters.sizePoints
         ascender = Double(s.face.raw.ascender) * scale
         descender = Double(s.face.raw.descender) * scale
         lineGap = Double(s.face.raw.lineGap) * scale
-        xHeight = s.face.raw.xHeight.map { Double($0) * scale }
+        xHeight = s.face.unvariedXHeight.map { Double($0) * scale }
     }
 }
 
@@ -230,9 +268,17 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
     case catalogOnly(familyID: String)
     /// Source custodied in Swift-Fonts but not in the runtime projection.
     case sourceOnly(familyID: String)
+    /// Runtime-present in the opt-in Swift-Fonts product `FontPack<Category>` for `pack`,
+    /// which this process does not link. Link that product; nothing is substituted.
+    case packNotLinked(familyID: String, pack: String)
     case unsupportedResourceKind(familyID: String, requested: FontResourceKind, actual: FontResourceKind)
-    /// No static face with exactly this weight and slope.
+    /// No static face, and no variable face's named instance, with exactly this weight and slope.
     case unavailableStyle(familyID: String, weight: Int, slope: FontSlope)
+    /// `FaceRequest.face` names no face of this family.
+    case unknownFace(familyID: String, face: String)
+    /// Several faces of the family (layers, regional or mislabelled cuts) share this weight
+    /// and slope. Name one with `FaceRequest.face`; nothing is picked.
+    case ambiguousStyle(familyID: String, weight: Int, slope: FontSlope, faces: [String])
     /// The face does not list these feature tags, or they are not qualified on both backends.
     case unsupportedFeatures(faceID: String, tags: [String])
     /// The provider answer violates the contract.
@@ -245,8 +291,12 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
         case .unknown: self = .unknown(query)
         case .unavailable(let id, .catalogOnly): self = .catalogOnly(familyID: id)
         case .unavailable(let id, .sourceOnly): self = .sourceOnly(familyID: id)
+        case .unavailable(let id, .packNotLinked(let pack)): self = .packNotLinked(familyID: id, pack: pack)
         case .unsupportedResourceKind(let id, let r, let a): self = .unsupportedResourceKind(familyID: id, requested: r, actual: a)
         case .unavailableStyle(let id, let w, let s): self = .unavailableStyle(familyID: id, weight: w, slope: FontSlope(s))
+        case .unknownFace(let id, let face): self = .unknownFace(familyID: id, face: face)
+        case .ambiguousStyle(let id, let w, let s, let faces):
+            self = .ambiguousStyle(familyID: id, weight: w, slope: FontSlope(s), faces: faces)
         case .unsupportedFeatures(let face, let tags): self = .unsupportedFeatures(faceID: face, tags: tags)
         // The public request cannot express axes.
         case .unsupportedAxes(let face, _): self = .invalidProvider("unexpected axis for \(face)")
@@ -354,7 +404,8 @@ public struct FaceResolver: Sendable {
         do { parameters = try request.parameters() } catch { throw .invalidProvider("request revalidation failed") }
         do {
             return try StaticFaceSelector.select(
-                StaticFaceRequest(request.query.internalQuery, resourceKind: request.resourceKind, parameters: parameters),
+                StaticFaceRequest(request.query.internalQuery, resourceKind: request.resourceKind, parameters: parameters,
+                                  face: request.face),
                 from: provider)
         } catch {
             throw FaceSelectionError(error, query: request.query)

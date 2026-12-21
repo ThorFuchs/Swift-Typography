@@ -40,7 +40,7 @@ public struct GlyphBounds: Hashable, Sendable {
 /// is a zero-ink glyph (for example a space), not a missing glyph.
 public struct GlyphOutline: Hashable, Sendable {
     public let glyphID: UInt16
-    /// Horizontal advance from `hmtx`, font units.
+    /// Horizontal advance in font units: `hmtx`, or for a named instance the backend's HVAR-applied value.
     public let advance: Double
     public let bounds: GlyphBounds?
     public let path: [GlyphPathElement]
@@ -119,7 +119,7 @@ public struct OutlineFace: Sendable {
         styleName = raw.styleName
         metrics = FontUnitMetrics(unitsPerEm: selected.identity.unitsPerEm, ascender: Double(raw.ascender),
                                   descender: Double(raw.descender), lineGap: Double(raw.lineGap),
-                                  xHeight: raw.xHeight.flatMap { $0 > 0 ? Double($0) : nil },
+                                  xHeight: selected.face.unvariedXHeight.flatMap { $0 > 0 ? Double($0) : nil },
                                   capHeight: raw.capHeight.flatMap { $0 > 0 ? Double($0) : nil })
     }
 
@@ -152,6 +152,8 @@ public struct OutlineFace: Sendable {
         let unitsPerEm = Double(face.identity.unitsPerEm)
         var current: UInt16 = ids.first ?? 0
         do {
+            // hmtx holds the default instance; a named instance takes its advances from the backend.
+            let instanceAdvances = face.instance == nil ? [:] : try GlyphGeometryBackend.instanceAdvances(face, glyphs: ids)
             return try GlyphGeometryBackend.withContourLoader(face, size: unitsPerEm) { load in
                 var cache: [UInt16: GlyphOutline] = [:], total = 0
                 return try ids.map { id in
@@ -161,7 +163,7 @@ public struct OutlineFace: Sendable {
                     total += contour.commands.count
                     guard total <= 100_000 else { throw StaticOutlineError.limitExceeded }
                     let path = GlyphGeometryBackend.canonical(contour)
-                    let outline = GlyphOutline(glyphID: id, advance: Double(try face.raw.advance(for: id)),
+                    let outline = GlyphOutline(glyphID: id, advance: try instanceAdvances[id] ?? Double(face.raw.advance(for: id)),
                                                bounds: GlyphGeometryBackend.inkBounds(path), path: path)
                     cache[id] = outline
                     return outline
@@ -265,6 +267,16 @@ extension SelectedStaticFace {
 }
 
 enum GlyphGeometryBackend {
+    static func instanceAdvances(_ face: VerifiedStaticFace, glyphs: [UInt16]) throws -> [UInt16: Double] {
+        #if canImport(CoreText) && canImport(CoreGraphics)
+        try StaticGlyphOutliner.coreTextInstanceAdvances(face, glyphs: glyphs)
+        #elseif os(Linux)
+        try StaticGlyphOutliner.freeTypeInstanceAdvances(face, glyphs: glyphs)
+        #else
+        throw StaticTextError.backendUnavailable
+        #endif
+    }
+
     static func withContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
                                      _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
         #if canImport(CoreText) && canImport(CoreGraphics)

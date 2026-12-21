@@ -90,8 +90,17 @@ private func otCmap4(rangeOffset: Int = 0, delta: Int = -58, extraGlyph: Int? = 
     #expect(throws: OpenTypeDecodeFailure.invalid("overlapping OpenTypeSFNT tables")) { _ = try OpenTypeSFNT(bytes: overlap) }
     var duplicate = bytes; put32(0x68656164, 28, &duplicate)
     #expect(throws: OpenTypeDecodeFailure.invalid("duplicate/unsorted OpenTypeSFNT tags")) { _ = try OpenTypeSFNT(bytes: duplicate) }
-    var collection = bytes; put32(0x74746366, 0, &collection)
-    #expect(throws: OpenTypeDecodeFailure.unsupported("only static single-face OTTO/TrueType; TTC/WOFF deferred")) { _ = try OpenTypeSFNT(bytes: collection) }
+    // The same face inside a one-face collection: header, offset table, then the face
+    // with every table offset moved by the 16-byte header.
+    var collection = [UInt8](repeating: 0, count: 16) + bytes
+    put32(0x74746366, 0, &collection); put16(1, 4, &collection); put32(1, 8, &collection); put32(16, 12, &collection)
+    put32(44 + 16, 16 + 20, &collection); put32(100 + 16, 16 + 36, &collection)
+    let member = try OpenTypeSFNT(bytes: collection, faceIndex: 0)
+    #expect(member.unitsPerEm == 1000 && member.glyphCount == 16 && member.tables.map(\.tag) == ["head", "maxp"])
+    #expect(throws: OpenTypeDecodeFailure.invalid("collection face index")) { _ = try OpenTypeSFNT(bytes: collection, faceIndex: 1) }
+    #expect(throws: OpenTypeDecodeFailure.invalid("face index of a single font")) { _ = try OpenTypeSFNT(bytes: bytes, faceIndex: 1) }
+    var notAFont = bytes; put32(0x774f4646, 0, &notAFont)  // "wOFF"
+    #expect(throws: OpenTypeDecodeFailure.unsupported("only OTTO/TrueType faces; WOFF deferred")) { _ = try OpenTypeSFNT(bytes: notAFont) }
 }
 
 @Test func cmapRejectsInvalidStandaloneGlyphCount() throws {
