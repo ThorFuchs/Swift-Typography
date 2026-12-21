@@ -72,7 +72,7 @@ extension GallerySelection {
 
 /// Draws specimens with the shared TypographyDiagrams adapter and the native provider.
 public struct GallerySpecimenRenderer: Sendable {
-    public static let providerVersion = "swift-typography.0.2.native"
+    public static let providerVersion = "swift-typography.0.3.native"
     public let options: TypographyDiagramOptions
 
     public init(resolver: FaceResolver) {
