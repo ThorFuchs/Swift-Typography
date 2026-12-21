@@ -42,11 +42,8 @@ its own geometry. Section-break semantics and accessibility are separate
 from ornamental presentation. A private-use scalar must not become
 unqualified document text; PDF/EPUB export qualification is still open.
 
-This review branch temporarily pins the exact Swift-Fonts R0 candidate
-commit so CI can qualify both repos together. The release dependency must
-be changed back to a suitable semantic-version constraint after the asset
-PR is merged and released (VERSION-based release workflow). Do not merge
-this revision dependency as a published SwiftPM version. No font binaries
+Swift-Typography 0.2.0 depends on Swift-Fonts with
+`.upToNextMinor(from: "0.3.0")`. No font binaries
 or duplicate SVGs are included in Swift-Typography.
 
 The R1 gate runs 103 catalog resolutions on all platforms; on Apple it
