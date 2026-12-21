@@ -26,7 +26,8 @@ extension StaticGlyphOutliner {
         }
     }
 
-    /// Unscaled, unhinted FreeType outlines multiplied once by `size / unitsPerEm`.
+    /// Unscaled, unhinted FreeType outlines multiplied once by `size / unitsPerEm`, with
+    /// implied TrueType on-curve points at their exact midpoints.
     static func withFreeTypeContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
                                              _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
         try withVerifiedFreeTypeFace(face) { ft, _ in
@@ -39,7 +40,13 @@ extension StaticGlyphOutliner {
                 var outline = slot.pointee.outline
                 guard outline.flags & FT_Int32(FT_OUTLINE_EVEN_ODD_FILL) == 0 else { throw StaticOutlineError.unsupportedOutline }
                 if outline.n_points == 0 && outline.n_contours == 0 { return try GlyphContour([]) }
-                let collector = FTContourCollector(scale: size / Double(face.identity.unitsPerEm))
+                // FT_Outline_Decompose computes the implied on-curve point between two
+                // TrueType off-curve points as (a + b) / 2 in integer FT_Pos, which truncates
+                // half units of an unscaled outline (104.5 → 104). Scaling by 64 first (exact:
+                // FT_MulFix by 0x400000) keeps those midpoints exact; the collector divides back.
+                var exact = FT_Matrix(xx: 0x40_0000, xy: 0, yx: 0, yy: 0x40_0000)
+                FT_Outline_Transform(&outline, &exact)
+                let collector = FTContourCollector(scale: size / Double(face.identity.unitsPerEm) / 64)
                 var callbacks = FT_Outline_Funcs(move_to: contourMove, line_to: contourLine,
                     conic_to: contourConic, cubic_to: contourCubic, shift: 0, delta: 0)
                 guard FT_Outline_Decompose(&outline, &callbacks, Unmanaged.passUnretained(collector).toOpaque()) == 0,
