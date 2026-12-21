@@ -16,6 +16,8 @@ package struct StaticTextFontData: Sendable {
     /// Best family / subfamily names from the name table (IDs 21→16→1 and 22→17→2).
     package let familyName: String?
     package let styleName: String?
+    /// PostScript name (name ID 6), when recorded.
+    package let postScriptName: String?
     package let weight: Int
     package let italic, oblique: Bool
     /// Feature tags listed in the GSUB and GPOS FeatureLists (any script/language).
@@ -56,6 +58,7 @@ package struct StaticTextFontData: Sendable {
         let names = (try? OpenTypeNameTable(bytes: sfnt.table("name"))) ?? OpenTypeNameTable()
         familyName = names.best([21, 16, 1])
         styleName = names.best([22, 17, 2])
+        postScriptName = names.best([6])
         weight = w; self.italic = italic; self.oblique = oblique
         cmap = map; horizontal = hmtx; metricCount = count
         var tags = Set<String>()

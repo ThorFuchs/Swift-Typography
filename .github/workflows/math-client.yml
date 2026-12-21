@@ -1,0 +1,150 @@
+name: Math client
+
+# External, isolated client with Swift Math Engine 1.0.1 and Swift-Fonts 0.3.0 against
+# Typography 0.2.0 (published) and this checkout (candidate). See Integration/MathClient.
+# Typography itself never depends on Math; only this client links both.
+on:
+  pull_request:
+    paths:
+      - Sources/**
+      - Package.swift
+      - Integration/MathClient/**
+      - .github/workflows/math-client.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux / HarfBuzz and FreeType
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: swift:6.4.2-bookworm@sha256:14cd3926dfccf7cf1826ab21ac368cbf2caf4ae8f8ce3ba945e5cd124cd12376
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native libraries and FontTools
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          apt-get update
+          apt-get install -y --no-install-recommends pkg-config libfreetype-dev libharfbuzz-dev libcairo2-dev libfontconfig1-dev python3-venv
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet fonttools==4.61.1
+      - name: Typography 0.2.0 and candidate
+        env:
+          PYTHON: /tmp/venv/bin/python
+        run: |
+          Integration/MathClient/run.sh local release
+          Integration/MathClient/run.sh local candidate
+          /tmp/venv/bin/python -I Integration/MathClient/Tools/diff_dumps.py Integration/MathClient/results/linux-*-release/dump.json Integration/MathClient/results/linux-*-candidate/dump.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: math-client-linux
+          path: Integration/MathClient/results
+          retention-days: 14
+
+  apple:
+    name: macOS / CoreText, and floor builds
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: FontTools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet fonttools==4.61.1
+      - name: Typography 0.2.0 and candidate (this macOS)
+        run: |
+          export PYTHON="$RUNNER_TEMP/venv/bin/python"
+          Integration/MathClient/run.sh local release
+          Integration/MathClient/run.sh local candidate
+          "$PYTHON" -I Integration/MathClient/Tools/diff_dumps.py Integration/MathClient/results/darwin-*-release/dump.json Integration/MathClient/results/darwin-*-candidate/dump.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build for macOS 15 and the iOS 18 Simulator
+        run: |
+          export PYTHON="$RUNNER_TEMP/venv/bin/python"
+          for variant in release candidate; do
+            Integration/MathClient/run.sh pack macos "$variant" "$RUNNER_TEMP/floors/macos-$variant.tar.gz"
+            Integration/MathClient/run.sh pack ios-simulator "$variant" "$RUNNER_TEMP/floors/ios-simulator-$variant.tar.gz"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: math-client-macos
+          path: Integration/MathClient/results
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: math-client-floor-builds
+          path: ${{ runner.temp }}/floors
+          retention-days: 7
+
+  floors:
+    name: ${{ matrix.platform }} floor / ${{ matrix.variant }}
+    needs: apple
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos, ios-simulator]
+        variant: [release, candidate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: math-client-floor-builds
+          path: ${{ runner.temp }}/floors
+      - name: Run on macOS 15 or in the oldest iOS 18 Simulator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet fonttools==4.61.1
+          PYTHON="$RUNNER_TEMP/venv/bin/python" Integration/MathClient/run.sh exec ${{ matrix.platform }} "$RUNNER_TEMP/floors/${{ matrix.platform }}-${{ matrix.variant }}.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: math-client-floor-${{ matrix.platform }}-${{ matrix.variant }}
+          path: Integration/MathClient/results
+          retention-days: 14
+
+  compare:
+    name: Compare backends and floors
+    needs: [linux, apple, floors]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: math-client-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - name: Diff the dumps
+        run: |
+          r="$RUNNER_TEMP/results"
+          ls "$r"
+          d() { [ -f "$1" ] && [ -f "$2" ] && python3 -I Integration/MathClient/Tools/diff_dumps.py "$1" "$2" | tee -a "$GITHUB_STEP_SUMMARY" || echo "missing $1 or $2" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          echo "## CoreText (macOS host) against HarfBuzz/FreeType (Linux)" >> "$GITHUB_STEP_SUMMARY"
+          d "$(ls "$r"/linux-*-candidate/dump.json)" "$(ls "$r"/darwin-*-candidate/dump.json)"
+          d "$(ls "$r"/linux-*-release/dump.json)" "$(ls "$r"/darwin-*-release/dump.json)"
+          echo "## macOS 15 and iOS 18 floors against the macOS host" >> "$GITHUB_STEP_SUMMARY"
+          for v in release candidate; do
+            d "$(ls "$r"/darwin-*-$v/dump.json)" "$r/macos-floor-$v/dump.json"
+            d "$r/macos-floor-$v/dump.json" "$r/ios-simulator-floor-$v/dump.json"
+          done
+          d "$r/ios-simulator-floor-release/dump.json" "$r/ios-simulator-floor-candidate/dump.json"

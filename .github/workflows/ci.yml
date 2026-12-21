@@ -45,6 +45,10 @@ jobs:
           Integration/Wave2Client/verify.sh
           WAVE2_CRYPTO=floor Integration/Wave2Client/verify.sh
           cat Integration/Wave2Client/results/*/resolution.md Integration/Wave2Client/results/*/summary.txt
+      - name: Release client (published tags only)
+        run: |
+          Integration/ReleaseClient/verify.sh
+          cat Integration/ReleaseClient/results/*/summary.txt
       - name: Build iOS simulator
         run: >-
           xcodebuild build -scheme Swift-Typography
@@ -86,3 +90,7 @@ jobs:
           Integration/Wave2Client/verify.sh
           WAVE2_CRYPTO=floor Integration/Wave2Client/verify.sh
           cat Integration/Wave2Client/results/*/resolution.md Integration/Wave2Client/results/*/summary.txt
+      - name: Release client (published tags only)
+        run: |
+          Integration/ReleaseClient/verify.sh
+          cat Integration/ReleaseClient/results/*/summary.txt
