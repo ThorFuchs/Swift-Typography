@@ -43,4 +43,4 @@ if problems: sys.exit("FAIL: " + "; ".join(problems))
 PY
 swift build "${spm[@]}" --build-tests -j "${JOBS:-3}" > "$out/build.log" 2>&1
 swift test "${spm[@]}" --skip-build > "$out/test.log" 2>&1
-grep -E "Test run with|DesignTokens 0.2.1|^projection" "$out/test.log" | tee "$out/summary.txt"
+grep -E "Test run with|DesignTokens 0.3.0|^projection" "$out/test.log" | tee "$out/summary.txt"

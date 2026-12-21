@@ -1,5 +1,5 @@
 {
-  "commit": "3c558ca789e540d50292819ba9eead0621ab9b94",
+  "commit": "6669542c6698253865b67460314dc1bf4b1d4aed",
   "files": {
     "cascadia-mono-anatomy.typography.json": {
       "gitBlob": "0af58d2acacb1ba3abc019bce968bdc111e9e772",
@@ -20,5 +20,5 @@
   },
   "path": "Examples/Galleries",
   "repository": "https://github.com/ThorFuchs/Swift-Typography-Graphics",
-  "tag": "0.1.0"
+  "tag": "0.2.0"
 }
