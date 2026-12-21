@@ -2,102 +2,132 @@
 #if canImport(SwiftUI)
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 import Typography
 #if canImport(AppKit)
 import AppKit
 #endif
 
-/// Font first: choose a family from the working catalogue, then an exact face and a projection.
-/// The specimen is drawn natively by the shared TypographyDiagrams adapter; the request is the
-/// one the Diagram Gallery submits for the same cell.
+/// Font first: choose a family from the bundled Swift-Fonts projection, then an exact face and
+/// a projection. The specimen is drawn natively by the shared TypographyDiagrams adapter; the
+/// request is the one the Diagram Gallery submits for the same cell.
 public struct GalleryView: View {
-    @State private var families: [GalleryCatalogue.Family] = []
+    @State private var inventory: Result<GalleryInventory, any Error> = Result { try GalleryInventory.bundled() }
     @State private var selection = GallerySelection()
-    @State private var importing = false
-    @State private var importFailed = false
-    @State private var slope: FontSlope = .upright
+    @State private var search = ""
+    @State private var category = ""
 
     public init() {}
 
     public var body: some View {
-        NavigationSplitView {
-            List(families, selection: $selection.familyID) { family in
+        switch inventory {
+        case .failure(let error):
+            ContentUnavailableView("Swift-Fonts catalogue unavailable", systemImage: "exclamationmark.triangle",
+                                   description: Text(String(describing: error)))
+        case .success(let inventory):
+            browser(inventory)
+        }
+    }
+
+    private func browser(_ inventory: GalleryInventory) -> some View {
+        let shown = inventory.search(search, category: category.isEmpty ? nil : category)
+        return NavigationSplitView {
+            List(shown, selection: Binding(
+                get: { selection.familyID },
+                set: { id in
+                    if let family = inventory.families.first(where: { $0.id == id }) { selection.select(family: family) }
+                })) { family in
                 VStack(alignment: .leading) {
-                    Text(family.family)
-                    Text(family.category).font(.caption).foregroundStyle(.secondary)
+                    Text(family.displayName)
+                    Text("\(family.category) · \(family.availability.title)")
+                        .font(.caption)
+                        .foregroundStyle(family.availability.isDrawable ? Color.secondary : Color.orange)
                 }
-                .tag(family.id)
+                .tag(Optional(family.id))
             }
+            .searchable(text: $search, prompt: "Family, selector or category")
             .navigationTitle("Typography Gallery")
             .toolbar {
-                Button("Open Catalogue", systemImage: "folder") { importing = true }
+                Picker("Category", selection: $category) {
+                    Text("All categories").tag("")
+                    ForEach(inventory.categories, id: \.self) { Text($0).tag($0) }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Text("\(shown.count) of \(inventory.families.count) · \(inventory.catalogRevision) · \(inventory.linkedPacks.count) packs linked")
+                    .font(.caption).foregroundStyle(.secondary).padding(6)
             }
         } detail: {
-            if let family = families.first(where: { $0.id == selection.familyID }) {
-                Form {
-                    Section("Catalogue") {
-                        LabeledContent("Selector", value: family.selector)
-                        LabeledContent("Design", value: family.designStatus)
-                        LabeledContent("Source", value: family.sourceCustody.status)
-                        LabeledContent("Runtime", value: family.runtime.status)
-                        LabeledContent("Qualification", value: family.qualification.status)
-                    }
-                    Section("Specimen request") {
-                        Picker("Profile", selection: $selection.study) {
-                            ForEach(GallerySelection.Study.allCases, id: \.self) { study in
-                                Text(study.title).tag(study)
-                            }
-                        }
-                        Picker("Face", selection: $slope) {
-                            Text("Upright").tag(FontSlope.upright)
-                            Text("Italic").tag(FontSlope.italic)
-                        }
-                    }
-                    SpecimenSection(selector: family.selector, slope: slope, selection: selection)
-                }
-                .formStyle(.grouped)
-                .navigationTitle(family.family)
-            } else if families.isEmpty {
-                ContentUnavailableView {
-                    Label("Open a font catalogue", systemImage: "textformat")
-                } description: {
-                    Text("Select the working catalogue from Swift-Fonts.")
-                } actions: {
-                    Button("Choose FontCatalog-R1.json") { importing = true }
-                }
+            if let family = inventory.families.first(where: { $0.id == selection.familyID }) {
+                FamilyDetail(family: family, selection: $selection)
             } else {
                 ContentUnavailableView("Select a family", systemImage: "textformat")
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let catalogue = try GalleryCatalogue.read(Data(contentsOf: url))
-                families = catalogue.entries
-                selection.familyID = families.first?.id
-            } catch {
-                importFailed = true
-            }
-        }
-        .alert("Could not read the Swift-Fonts catalogue", isPresented: $importFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Choose a schema version 1 catalogue with unique family IDs and selectors.")
-        }
     }
 }
 
-/// The native specimen for the selected face and study, or the reason it cannot be drawn.
+/// Catalogue facts, the face and profile pickers, and the specimen.
+struct FamilyDetail: View {
+    let family: GalleryFamily
+    @Binding var selection: GallerySelection
+
+    var body: some View {
+        Form {
+            Section("Catalogue") {
+                LabeledContent("Family ID", value: family.id)
+                LabeledContent("Selector", value: family.selector)
+                LabeledContent("Category", value: family.category)
+                LabeledContent("Resource kind", value: family.resourceKind.rawValue)
+                LabeledContent("Design", value: family.designStatus)
+                LabeledContent("State", value: family.availability.title)
+            }
+            Section("Specimen request") {
+                Picker("Profile", selection: $selection.study) {
+                    ForEach(GallerySelection.Study.allCases, id: \.self) { study in
+                        Text(study.title).tag(study)
+                    }
+                }
+                if !family.faces.isEmpty {
+                    Picker("Face", selection: Binding(
+                        get: { selection.faceName ?? "" },
+                        set: { name in
+                            selection.faceName = name
+                            selection.weight = family.faces.first { $0.name == name }?.weight ?? selection.weight
+                        })) {
+                        ForEach(family.faces) { face in
+                            Text(Self.label(face)).tag(face.name)
+                        }
+                    }
+                    if family.needsNamedFace {
+                        Text("Several faces share a weight and slope; each is selected by name.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if family.faces.first(where: { $0.name == selection.faceName })?.isVariable == true {
+                        Text("Variable face: drawn at its default instance. The shared specimen request cannot name an instance yet.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            SpecimenSection(family: family, selection: selection)
+        }
+        .formStyle(.grouped)
+        .navigationTitle(family.displayName)
+    }
+
+    static func label(_ face: GalleryFaceOption) -> String {
+        var parts = [face.name, "\(face.weight)", face.slope.rawValue]
+        if let range = face.weightRange { parts.append("wght \(Int(range.lowerBound))–\(Int(range.upperBound))") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The native specimen for the selected face and study, or the typed reason it cannot be drawn.
 struct SpecimenSection: View {
-    let selector: String
-    let slope: FontSlope
+    let family: GalleryFamily
     let selection: GallerySelection
 
     var body: some View {
-        let result = Self.render(selector: selector, slope: slope, selection: selection)
+        let result = Self.render(family: family, selection: selection)
         Section("Specimen") {
             switch result {
             case .success(let specimen):
@@ -119,10 +149,10 @@ struct SpecimenSection: View {
 
     struct Specimen { let face: GalleryFace; let request: String; let pdf: Data }
 
-    static func render(selector: String, slope: FontSlope, selection: GallerySelection) -> Result<Specimen, any Error> {
+    static func render(family: GalleryFamily, selection: GallerySelection) -> Result<Specimen, any Error> {
         Result {
             let resolver = try FaceResolver.bundled()
-            let face = try GalleryFace.resolve(selector: selector, slope: slope, resolver: resolver)
+            let face = try GalleryFace.resolve(selection, in: family, resolver: resolver)
             let request = try selection.request(for: face)
             #if canImport(CoreGraphics) && canImport(CoreText)
             let pdf = try GallerySpecimenRenderer(resolver: resolver).artwork(request).pdf

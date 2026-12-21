@@ -4,9 +4,21 @@
 
 ## What runs now
 
-The independent SwiftPM example contains a SwiftUI catalogue browser, a macOS launcher and portable tests. It reads a user-selected JSON file as metadata, then resolves the selected family to an exact face through Swift-Typography (`FaceResolver`) and draws Glyph Anatomy or Glyph Grid natively with the shared TypographyDiagrams adapter and its `NativeFontProvider` (Wave 1, candidate pins). The request it builds is the same JSON the Diagram Gallery submits for that cell; changing the face changes only `data.font`. The tests check that against the four shared requests (`Tests/SwiftTypographyGalleryTests/SharedRequests`, copied from Swift-Typography-Graphics `7419354`). There are no embedded fonts, stored inventory copies or new root dependencies.
+The independent SwiftPM example contains a SwiftUI catalogue browser, a macOS launcher and portable tests. It reads the Swift-Fonts runtime projection bundled with Swift-Fonts 0.3.x and links every runtime pack (`AllFontPacks`), so the browser lists all 149 catalogue identities: 146 runtime families and the 3 source-only design proposals. Each row shows its category and state (`runtime` core or pack, `pack not linked`, `source only`, `catalogue only`); search covers name, selector, ID and category, with a category filter.
 
-From this directory on macOS, run `swift run swift-typography-gallery` and open `Catalog/FontCatalog-R1.json` from a local checkout of [Swift-Fonts PR 6](https://github.com/ThorFuchs/Swift-Fonts/pull/6). The working snapshot at `efafb9e8180d6d8d6eec5539967d92d0aa16967c` contains 149 target identities, including pending and ornament entries. Counts can change. Use `swift test` on macOS or Linux. To also exercise the real inventory, run `GALLERY_CATALOGUE=/absolute/path/to/FontCatalog-R1.json swift test`.
+For a runtime family the face picker lists every exact face from the projection. Families whose faces share a weight and slope (Compagnon, Graffiti Treat, EB Garamond Initials, Source Han Sans) are selected by face name (`FaceRequest.face`). The selected face is resolved through Swift-Typography (`FaceResolver`) and drawn as Glyph Anatomy or Glyph Grid by the shared TypographyDiagrams adapter with its `NativeFontProvider`. The request is the same JSON the Diagram Gallery submits for that cell; changing the face changes only `data.font`. The tests check that against the four shared requests (`Tests/SwiftTypographyGalleryTests/SharedRequests`).
+
+Run `swift run swift-typography-gallery` on macOS, or `swift test` on macOS or Linux.
+
+### Measured coverage
+
+`everyRuntimeFamilyDrawsOrNamesWhyNot` draws both profiles for the default face of every runtime family (292 cells): 93 Glyph Anatomy and 96 Glyph Grid cells draw. The rest fail with a typed reason, shown in the app:
+
+- **38 variable families (76 cells):** the shared request names a face by `ref`, `sha256` and `faceIndex`, and the provider's exact-identity path serves static faces only. A variable face needs a defined instance in that path.
+- **11 emoji, math and ornament families (22 cells):** the native provider asks for text faces, so other resource kinds are refused.
+- **5 cells:** the face has no outline for the profile's scalar (`g` or `A`). That is correct behaviour.
+
+Variable faces are offered at their default instance; the request schema has no instance field yet.
 
 ## Next session
 
