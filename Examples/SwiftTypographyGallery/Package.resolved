@@ -1,5 +1,5 @@
 {
-  "originHash" : "847a8f9470f590ac6770d0193b8cbe741a8f19db7802fa5241dd749237d31ca0",
+  "originHash" : "e6bd545d7aabb56b2ccf0c10550f1b9d8e4a36a657fbdd7267ada9c546f2ad38",
   "pins" : [
     {
       "identity" : "swift-asn1",
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ThorFuchs/Swift-Fonts.git",
       "state" : {
-        "revision" : "f68485ffdbfa18bd59a9cded4bae3dccc443b748",
-        "version" : "0.3.0"
+        "revision" : "d08145f1361886ebb8929092bed45f4689ffdd21",
+        "version" : "0.3.1"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ThorFuchs/Swift-Typography.git",
       "state" : {
-        "revision" : "1d913ef0ea2123e236057d2e08ba4be3a69e31db",
-        "version" : "0.2.0"
+        "revision" : "2b12052739696a77a9623b64541a37ce21d659e7",
+        "version" : "0.3.0"
       }
     },
     {
@@ -69,7 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ThorFuchs/Swift-Typography-Graphics.git",
       "state" : {
-        "revision" : "3c558ca789e540d50292819ba9eead0621ab9b94"
+        "revision" : "6669542c6698253865b67460314dc1bf4b1d4aed",
+        "version" : "0.2.0"
       }
     }
   ],

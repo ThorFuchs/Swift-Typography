@@ -22,7 +22,7 @@ import Typography
 @Test func searchMatchesNameSelectorAndCategory() throws {
     let inventory = try GalleryInventory.bundled()
     #expect(inventory.search("source sans").map(\.id) == ["source-sans-3"])
-    #expect(inventory.search("SANS.ROUNDED").count == 1)
+    #expect(inventory.search("SANS.ROUNDED").map(\.id) == ["comfortaa"])
     #expect(inventory.search("", category: "emoji").count == 5)
     #expect(inventory.search("garamond", category: "mono").isEmpty)
 }
@@ -136,11 +136,9 @@ import Typography
     }
     print("GALLERY-DRAW anatomy=\(drawn[.anatomy] ?? 0) grid=\(drawn[.grid] ?? 0) refusals=\(reasons.sorted { $0.key < $1.key })")
     #expect((drawn[.anatomy] ?? 0) + (drawn[.grid] ?? 0) + reasons.values.reduce(0, +) == 2 * 146)
-    // Known gaps, pinned so a fix shows up here (see the gallery README):
-    // - 38 variable families: the shared request names bytes, and the provider's exact-identity
-    //   path serves static faces only;
-    // - 11 emoji, math and ornament families: the provider asks for text faces;
-    // - 5 cells: the face has no glyph for the profile's scalar (g or A), which is correct.
-    #expect(drawn[.anatomy] == 93 && drawn[.grid] == 96)
-    #expect(reasons == ["variableFaceIdentity": 76, "resourceKind": 22, "missingGlyph": 5])
+    // Pinned so a change shows up here: every refusal is a face without an outline for the
+    // profile's scalar (`g` or `A`, or a colour glyph); no variable, math, emoji or ornament
+    // face is refused for its kind or instance any more (Swift-Typography 0.3.0).
+    #expect(drawn[.anatomy] == 134 && drawn[.grid] == 140)
+    #expect(reasons == ["missingGlyph": 18])
 }
