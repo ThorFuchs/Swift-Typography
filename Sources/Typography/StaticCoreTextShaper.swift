@@ -19,8 +19,7 @@ extension StaticTextShaper {
                 [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
             }] as CFDictionary))
         // A named instance may report its own PostScript name (verifiedCoreTextFont checked it).
-        let names = [face.identity.postScriptName, face.instance?.postScriptName].compactMap { $0 }
-        guard names.contains(CTFontCopyPostScriptName(font) as String) else { throw StaticTextError.substitutedFace }
+        guard coreTextNameMatches(font, face) else { throw StaticTextError.substitutedFace }
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         // CT-T01G: CoreText resolves every Greek language input we tried (`el`, `el-GR`, `ell`,
         // `grc`) to a language system that applies Source Sans 3's polytonic-only `locl`
@@ -96,6 +95,18 @@ private enum CoreTextTag {
     static func tagNumber(_ tag: String) -> UInt32 { tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) } }
 }
 
+/// The PostScript name CoreText reports for a verified face. A named instance may report its
+/// own name (fvar postScriptNameID). An instance without one (Inter, Oswald, Roboto Slab and
+/// others set 0xFFFF) gets a name CoreText derives itself, which no table states; there the
+/// name is not evidence, and identity rests on the checks that follow it in
+/// `verifiedCoreTextFont`: glyph count, unitsPerEm, every applied axis coordinate and the
+/// outline, cmap, hmtx and layout table bytes.
+func coreTextNameMatches(_ font: CTFont, _ face: VerifiedStaticFace) -> Bool {
+    if let instance = face.instance, instance.postScriptName == nil { return true }
+    let names = [face.identity.postScriptName, face.instance?.postScriptName].compactMap { $0 }
+    return names.contains(CTFontCopyPostScriptName(font) as String)
+}
+
 /// This exact-byte verification is shared by shaping and outline extraction.
 /// The caller uses the returned font synchronously; it is never registered.
 func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
@@ -130,8 +141,7 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CT
     } else {
         font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
     }
-    let names = [expected.postScriptName, face.instance?.postScriptName].compactMap { $0 }
-    guard names.contains(CTFontCopyPostScriptName(font) as String),
+    guard coreTextNameMatches(font, face),
           Int(CTFontGetGlyphCount(font)) == expected.glyphCount, Int(CTFontGetUnitsPerEm(font)) == expected.unitsPerEm,
           CTFontGetSize(font) == size, CTFontGetMatrix(font) == .identity else {
         throw StaticTextError.substitutedFace
