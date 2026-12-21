@@ -9,8 +9,52 @@ import CoreText
 import CoreGraphics
 
 extension StaticTextShaper {
+    /// CT-T01K: default ignorables (ZWJ, variation selectors, tags) as HarfBuzz treats them.
+    /// HarfBuzz hides one that no lookup consumes and skips it while matching a ligature;
+    /// CoreText draws a mapped one as its own glyph (Twemoji's U+FE0F advances 512 units),
+    /// matches ligatures strictly, and takes an unmapped one from a fallback font. So an
+    /// unmapped ignorable is never passed to CoreText, and where CoreText leaves a mapped
+    /// one unconsumed the run is shaped once more without it. Clusters are mapped back
+    /// to UTF-16 offsets of the caller's text.
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript, features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+        var kept: [(scalar: Unicode.Scalar, offset: Int)] = []
+        var offset = 0
+        for scalar in text.unicodeScalars {
+            let mapped = (try? face.raw.glyph(for: scalar.value)) != nil
+            if mapped || !StaticTextScript.isDefaultIgnorable(scalar.value) { kept.append((scalar, offset)) }
+            offset += scalar.value > 0xFFFF ? 2 : 1
+        }
+        for attempt in 0..<2 {
+            var shaped = ""
+            shaped.unicodeScalars.append(contentsOf: kept.map(\.scalar))
+            // UTF-16 offset in `shaped` → index into `kept`.
+            var position: [Int: Int] = [:], cursor = 0
+            for (i, item) in kept.enumerated() {
+                position[cursor] = i
+                cursor += item.scalar.value > 0xFFFF ? 2 : 1
+            }
+            let (glyphs, width) = try shapeCoreTextOnce(shaped, face: face, size: size, script: script, features: features)
+            let unconsumed = Set(glyphs.compactMap { glyph -> Int? in
+                guard let i = position[glyph.cluster], StaticTextScript.isDefaultIgnorable(kept[i].scalar.value) else { return nil }
+                return i
+            })
+            if !unconsumed.isEmpty {
+                guard attempt == 0 else { throw StaticTextError.invalidShapedRun }
+                kept = kept.enumerated().filter { !unconsumed.contains($0.offset) }.map(\.element)
+                continue
+            }
+            return (try glyphs.map { glyph in
+                guard let i = position[glyph.cluster] else { throw StaticTextError.invalidShapedRun }
+                return RawPositionedTextGlyph(id: glyph.id, cluster: kept[i].offset, x: glyph.x, y: glyph.y,
+                                              advanceX: glyph.advanceX, advanceY: glyph.advanceY)
+            }, width)
+        }
+        throw StaticTextError.invalidShapedRun
+    }
+
+    private static func shapeCoreTextOnce(_ text: String, face: VerifiedStaticFace, size: Double,
+                                          script: StaticTextScript, features: [RequestedFeature]) throws -> ([RawPositionedTextGlyph], Double) {
         let base = try verifiedCoreTextFont(face, size: size)
         // Explicit OpenType feature settings on a copy of the verified font; the run
         // check below then requires exactly this font.

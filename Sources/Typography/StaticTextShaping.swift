@@ -332,6 +332,18 @@ enum StaticTextShaper {
                                backend: TextShapingBackend, raw: [RawPositionedTextGlyph],
                                width: Double) throws -> StaticShapedRun {
         let end = text.utf16.count
+        // CT-T01K: clusters are grapheme clusters on every backend. HarfBuzz merges them
+        // (MONOTONE_GRAPHEMES); CoreText reports the string index of each glyph's character,
+        // so a ZWJ sequence that a face does not ligate is brought to its grapheme start here.
+        var graphemeStarts: [Int] = [], graphemeOffset = 0
+        for character in text {
+            graphemeStarts.append(graphemeOffset)
+            graphemeOffset += character.utf16.count
+        }
+        let raw = raw.map { g in
+            let start = graphemeStarts.last(where: { $0 <= g.cluster }) ?? g.cluster
+            return RawPositionedTextGlyph(id: g.id, cluster: start, x: g.x, y: g.y, advanceX: g.advanceX, advanceY: g.advanceY)
+        }
         let starts = Set(raw.map(\.cluster)).sorted()
         guard width.isFinite, width >= 0, raw.count <= 1024,
               (text.isEmpty ? raw.isEmpty : starts.first == 0),
