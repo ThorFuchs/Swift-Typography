@@ -1,5 +1,5 @@
 {
-  "originHash" : "b557eddc303480ddf1116d99180dda91d14f06fcc5ba4c83b409e0165e59df62",
+  "originHash" : "6880bb52734940ffc562586a9bd1efa451c0e3702edbcf4002d62f5748bc8c9c",
   "pins" : [
     {
       "identity" : "swift-asn1",
@@ -24,7 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ThorFuchs/Swift-Fonts.git",
       "state" : {
-        "revision" : "b6f6d64e9667468b60346bb034009336c33412d9"
+        "revision" : "f68485ffdbfa18bd59a9cded4bae3dccc443b748",
+        "version" : "0.3.0"
       }
     }
   ],
