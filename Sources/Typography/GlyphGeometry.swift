@@ -109,7 +109,7 @@ public struct OutlineFace: Sendable {
     public let styleName: String?
     public let metrics: FontUnitMetrics
 
-    private let selected: SelectedStaticFace
+    let selected: SelectedStaticFace
 
     init(_ selected: SelectedStaticFace) {
         self.selected = selected

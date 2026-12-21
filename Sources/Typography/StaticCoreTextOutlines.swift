@@ -27,6 +27,7 @@ extension StaticGlyphOutliner {
     static func withCoreTextContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
                                              _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
         let font = try verifiedCoreTextFont(face, size: size)
+        let scale = size / Double(face.identity.unitsPerEm)
         return try body { id in
             guard let path = CTFontCreatePathForGlyph(font, CGGlyph(id), nil), !path.isEmpty else {
                 var glyph = CGGlyph(id), rect = CGRect.zero
@@ -53,6 +54,9 @@ extension StaticGlyphOutliner {
                 }
             }
             if let failure { throw failure }
+            if face.instance == nil, let starts = face.raw.sfnt.impliedContourStarts(glyph: id) {
+                commands = restoringImpliedStarts(commands, starts: starts, scale: scale)
+            }
             return try GlyphContour(commands)
         }
     }
