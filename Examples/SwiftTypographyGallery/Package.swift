@@ -6,10 +6,8 @@ import PackageDescription
 // The root Typography package never imports a gallery or diagram engine.
 //
 // Rendering goes through Swift-Typography-Graphics' TypographyDiagrams adapter with its native
-// provider, which brings Swift-Typography by URL. The gallery therefore takes Swift-Typography
-// through the adapter (same identity, one revision) instead of a path dependency on `../..`.
-// Wave 1 candidate pins: Swift-Typography-Graphics PR 9 → Swift-Typography PR 21. Re-pin both
-// together; move to released versions after the release train.
+// provider. The gallery takes Swift-Typography 0.2.x (the adapter's own range) and links every
+// Swift-Fonts runtime pack through `AllFontPacks`, so all runtime families can be drawn.
 var products: [Product] = [.library(name: "SwiftTypographyGallery", targets: ["SwiftTypographyGallery"])]
 var targets: [Target] = [
     .target(name: "SwiftTypographyGallery", dependencies: [
@@ -17,6 +15,8 @@ var targets: [Target] = [
         .product(name: "TypographyGraphics", package: "Swift-Typography-Graphics"),
         .product(name: "Typography", package: "Swift-Typography"),
         .product(name: "DiagramKit", package: "Swift-DiagramKit"),
+        .product(name: "Fonts", package: "Swift-Fonts"),
+        .product(name: "AllFontPacks", package: "Swift-Fonts"),
     ]),
     .testTarget(name: "SwiftTypographyGalleryTests", dependencies: ["SwiftTypographyGallery"],
                 resources: [.copy("SharedRequests")])
@@ -31,13 +31,11 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: products,
     dependencies: [
-        // Wave 2 shared candidate graph (Swift-Typography#22, Integration/Wave2Client): one revision per package.
-        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", revision: "9e182a50348f233681c84e623150de8c5fbaa98d"),
-        .package(url: "https://github.com/ThorFuchs/Swift-Typography.git", revision: "d163a6e1fe806a431aaa76297139e87ee5729997"),
+        // Swift-Typography-Graphics main (Typography 0.2.x range); no release carries it yet.
+        .package(url: "https://github.com/ThorFuchs/Swift-Typography-Graphics.git", revision: "3c558ca789e540d50292819ba9eead0621ab9b94"),
+        .package(url: "https://github.com/ThorFuchs/Swift-Typography.git", .upToNextMinor(from: "0.2.0")),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", .upToNextMinor(from: "0.3.0")),
         .package(url: "https://github.com/ThorFuchs/Swift-DiagramKit.git", .upToNextMinor(from: "0.3.1")),
-        // Not imported here; pins DiagramKit's DesignTokens to the CT-D01 candidate so the gallery
-        // resolves the same DesignTokens as the shared graph instead of release 0.2.1.
-        .package(url: "https://github.com/ThorFuchs/Swift-DesignTokens.git", revision: "4954e2b57a21360fd45c06bb8536d7062b1539aa"),
     ],
     targets: targets,
     swiftLanguageModes: [.v6]

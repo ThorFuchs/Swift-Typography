@@ -3,6 +3,7 @@
 // `SpecimenRequest` JSON the Diagram Gallery submits for the same cell (Swift-Typography-Graphics
 // Examples/Galleries); changing the face changes only `data.font`.
 import DiagramKit
+import Fonts
 import Foundation
 import Typography
 import TypographyDiagrams
@@ -19,12 +20,23 @@ public struct GalleryFace: Hashable, Sendable {
 
     /// The face Typography resolves for a selector at a weight and true slope. Never a substitute:
     /// an unknown, catalogue-only or source-only family, or a missing style, is an error.
-    public static func resolve(selector: String, weight: Int = 400, slope: FontSlope = .upright,
-                               resolver: FaceResolver) throws -> GalleryFace {
-        let face = try resolver.outlineFace(FaceRequest(.selector(selector), weight: weight, slope: slope, size: 12))
+    /// `face` names one exact face (`FaceRequest.face`); `resourceKind` must be the family's own.
+    public static func resolve(selector: String, weight: Int = 400, slope: FontSlope = .upright, face name: String? = nil,
+                               resourceKind: FontResourceKind = .text, resolver: FaceResolver) throws -> GalleryFace {
+        let face = try resolver.outlineFace(FaceRequest(.selector(selector), weight: weight, slope: slope, size: 12,
+                                                        resourceKind: resourceKind, face: name))
         return GalleryFace(selector: selector, faceID: face.face.faceID, sha256: face.face.sha256,
                            faceIndex: Int(face.face.faceIndex),
                            title: [face.familyName, face.styleName].compactMap { $0 }.joined(separator: " "))
+    }
+
+    /// The face the selection names in `family`: exactly its named face (default instance).
+    public static func resolve(_ selection: GallerySelection, in family: GalleryFamily,
+                               resolver: FaceResolver) throws -> GalleryFace {
+        let option = family.faces.first { $0.name == selection.faceName }
+        return try resolve(selector: family.selector, weight: option?.weight ?? selection.weight,
+                           slope: option?.slope ?? .upright, face: option?.name,
+                           resourceKind: family.resourceKind, resolver: resolver)
     }
 }
 
@@ -60,7 +72,7 @@ extension GallerySelection {
 
 /// Draws specimens with the shared TypographyDiagrams adapter and the native provider.
 public struct GallerySpecimenRenderer: Sendable {
-    public static let providerVersion = "swift-typography.d163a6e.native"
+    public static let providerVersion = "swift-typography.0.2.native"
     public let options: TypographyDiagramOptions
 
     public init(resolver: FaceResolver) {

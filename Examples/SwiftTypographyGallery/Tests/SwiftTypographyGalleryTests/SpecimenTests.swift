@@ -73,7 +73,7 @@ private func object(_ json: String) throws -> NSDictionary {
     #expect(throws: FaceSelectionError.unavailableStyle(familyID: "cascadia-mono", weight: 400, slope: .italic)) {
         try GalleryFace.resolve(selector: "mono.default", slope: .italic, resolver: resolver)
     }
-    #expect(throws: FaceSelectionError.sourceOnly(familyID: "ibm-plex-sans")) {
-        try GalleryFace.resolve(selector: "sans.plex", resolver: resolver)
+    #expect(throws: FaceSelectionError.sourceOnly(familyID: "monofett")) {
+        try GalleryFace.resolve(selector: "effects.enclosed", resolver: resolver)
     }
 }
