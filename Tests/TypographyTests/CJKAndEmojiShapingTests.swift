@@ -127,19 +127,34 @@ func emojiWithoutAGlyphIsATypedFailure(selector: String, text: String, scalar: U
     }
 }
 
-/// Cross-backend comparison lines (compared offline from CI logs).
+/// Cross-backend comparison lines (compared offline from CI logs). A case that fails
+/// prints its error instead, so one refusal does not hide the other lines.
 @Test func cjkAndEmojiParityReport() throws {
-    struct Line: Encodable { let backend: String, request: String, script: String, ids: [UInt16], x: [Double], width: Double }
+    struct Line: Encodable {
+        let backend: String, request: String, script: String, text: [String]
+        let ids: [UInt16], clusters: [Int], x: [Double], advances: [Double], width: Double, error: String?
+    }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     func r(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
+    let probes = ["\u{2764}", "1\u{20E3}", "1\u{FE0F}", "\u{1F3F3}\u{200D}\u{1F308}", "\u{1F468}\u{200D}\u{1F469}"]
+    let selectors = ["emoji.classic", "emoji.3d", "emoji.flat", "emoji.editorial", "emoji.playful"]
     let requests: [(FaceRequest, String, String, TextScript)] = try cjkCases.map {
         (try FaceRequest(.selector("language.cjk"), size: size, face: $0.0), $0.0, $0.2, $0.1)
     } + emojiCases.map { (try FaceRequest(.selector($0.0), size: size, resourceKind: .emoji), $0.0, $0.1, .emoji) }
+      + selectors.flatMap { sel in probes.map { (try! FaceRequest(.selector(sel), size: size, resourceKind: .emoji), sel, $0, TextScript.emoji) } }
     for (request, name, text, script) in requests {
-        let run = try shaped(request, text, script)
-        let line = Line(backend: run.backend.rawValue, request: name, script: script.rawValue,
-                        ids: run.glyphs.map(\.id), x: run.glyphs.map { r($0.x) }, width: r(run.width))
+        let scalars = text.unicodeScalars.map { String($0.value, radix: 16, uppercase: true) }
+        let line: Line
+        do {
+            let run = try shaped(request, text, script)
+            line = Line(backend: run.backend.rawValue, request: name, script: script.rawValue, text: scalars,
+                        ids: run.glyphs.map(\.id), clusters: run.glyphs.map(\.utf16Range.lowerBound),
+                        x: run.glyphs.map { r($0.x) }, advances: run.glyphs.map { r($0.advanceX) }, width: r(run.width), error: nil)
+        } catch {
+            line = Line(backend: "", request: name, script: script.rawValue, text: scalars, ids: [], clusters: [], x: [],
+                        advances: [], width: 0, error: String(describing: error))
+        }
         print("CT-T01K-PARITY " + String(decoding: try encoder.encode(line), as: UTF8.self))
     }
 }
