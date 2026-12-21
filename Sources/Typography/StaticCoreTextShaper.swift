@@ -41,6 +41,7 @@ extension StaticTextShaper {
         let line = CTLineCreateWithAttributedString(attributed)
         let runs = CTLineGetGlyphRuns(line) as NSArray
         var result: [RawPositionedTextGlyph] = []
+        var penX = 0.0, gridX = 0.0  // unrounded and grid pen positions (instances only)
         for item in runs {
             guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
             let run = item as! CTRun
@@ -61,12 +62,33 @@ extension StaticTextShaper {
             CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
             CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
             CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+            if face.instance != nil {
+                // CT-T01J: away from the masters CoreText reports unrounded variation deltas
+                // (Plex SemiBold `e`: 558.165 units). The OpenType model, the instancer and
+                // HarfBuzz round per glyph: the HVAR-varied advance, and separately each
+                // GPOS adjustment. Restore that font-unit grid: nominal advance from the
+                // font, layout adjustment as the remainder, each rounded on its own.
+                var nominal = [CGSize](repeating: .zero, count: count)
+                CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &nominal, count)
+                let toUnits = Double(face.identity.unitsPerEm) / size, toPoints = size / Double(face.identity.unitsPerEm)
+                for i in 0..<count {
+                    let base = (Double(nominal[i].width) * toUnits).rounded()
+                    let adjust = ((Double(advances[i].width) - Double(nominal[i].width)) * toUnits).rounded()
+                    let offset = ((Double(positions[i].x) - penX) * toUnits).rounded()
+                    let advance = (base + adjust) * toPoints
+                    result.append(.init(id: glyphs[i], cluster: indices[i], x: gridX + offset * toPoints,
+                        y: (Double(positions[i].y) * toUnits).rounded() * toPoints, advanceX: advance, advanceY: 0))
+                    penX += Double(advances[i].width)
+                    gridX += advance
+                }
+                continue
+            }
             for i in 0..<count {
                 result.append(.init(id: glyphs[i], cluster: indices[i], x: Double(positions[i].x),
                     y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
             }
         }
-        return (result, CTLineGetTypographicBounds(line, nil, nil, nil))
+        return (result, face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 }
 

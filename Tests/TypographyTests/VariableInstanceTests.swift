@@ -111,3 +111,23 @@ func plexInstanceGeometryMatchesTheInstancer(weight: Int, character: Character, 
     #expect(outline.advance == advance)
     #expect(outline.bounds == bounds)
 }
+
+/// Cross-backend comparison lines for intermediate instances (compared offline from CI logs).
+@Test func plexInstanceParityReport() throws {
+    struct Line: Encodable { let backend: String, weight: Int, kern: Int, ids: [UInt16], x: [Double], adv: [Double], width: Double }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    for weight in [400, 600, 700] {
+        for kern in [UInt32(1), 0] {
+            let p = try TextRunParameters(weight: weight, slope: .upright, size: 1000, unit: .point,
+                                          features: [.init(tag: try OpenTypeRequestTag("kern"), value: kern)])
+            let s = try StaticFaceSelector.select(StaticFaceRequest(.selector("sans.plex"), parameters: p),
+                                                  from: try FontCatalogFaceProvider.bundled())
+            let run = try s.shape(sample, script: .latin)
+            func r(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
+            let line = Line(backend: run.backend.rawValue, weight: weight, kern: Int(kern), ids: run.glyphs.map(\.id),
+                            x: run.glyphs.map { r($0.x) }, adv: run.glyphs.map { r($0.advanceX) }, width: r(run.width))
+            print("CT-T01J-PARITY " + String(decoding: try encoder.encode(line), as: UTF8.self))
+        }
+    }
+}
