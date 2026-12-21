@@ -56,6 +56,9 @@ struct QualifiedProjection: Sendable {
         "cbd77a7f8b2b20ea0143e636156ca67c2734bcae440dc1471081784a81f0242a": .init(
             fontsCommit: "b6f6d64e9667468b60346bb034009336c33412d9", catalogCommit: "b129f74a8e6085cc4c61d678653e1c6ddad8aee3",
             runtime: 146, sourceOnly: 3, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts#29: + 4 families with named faces
+        "96afd051a9f8e8ee36d6f9c3e03b53c51a4b343be73d4150f17d2286de3c39be": .init(
+            fontsCommit: "417bc6f03e1ef8bca4e742dbf584a0148a35e2fe", catalogCommit: "2631dc216c8e21182fac8f427bc725b940acaa2a",
+            runtime: 146, sourceOnly: 3, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts#33: sans.rounded Quicksand → Comfortaa (Q01)
     ]
 
     static var bundledProjectionURL: URL { FontLibrary.directory.appendingPathComponent("catalog-projection.json") }
