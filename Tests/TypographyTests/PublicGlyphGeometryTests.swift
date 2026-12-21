@@ -4,6 +4,7 @@
 // Set TYPOGRAPHY_GEOMETRY_OUT to a directory to write the four gallery faces'
 // geometry as JSON for Tools/compare_fonttools_geometry.py.
 import Foundation
+import Fonts
 import Testing
 import Typography
 
@@ -50,8 +51,49 @@ private let galleryScalars: [UInt32] = [0x41, 0x67, 0xE4, 0x3B1, 0x30, 0x4F, 0x3
     #expect(failure(.selector("sans.source"), sourceSansRegular.uppercased()) == .invalidIdentity(sourceSansRegular.uppercased()))
     #expect(failure(.selector("sans.nope"), sourceSansRegular) == .selection(.unknown(.selector("sans.nope"))))
     #expect(failure(.selector("effects.highlight"), sourceSansRegular) == .selection(.sourceOnly(familyID: "zilla-slab-highlight")))
-    #expect(failure(.familyID("ornaments.classic"), sourceSansRegular) ==
-            .selection(.unsupportedResourceKind(familyID: "ornaments.classic", requested: .text, actual: .unicodeOrnament)))
+    // A stated resource kind must be the family's own; nil accepts it (see below).
+    #expect(geometryFailure(try resolver.outlineFace(.familyID("ornaments.classic"), sha256: sourceSansRegular, resourceKind: .text)) == .selection(.unsupportedResourceKind(familyID: "ornaments.classic", requested: .text, actual: .unicodeOrnament)))
+    // A static face has only its own weight.
+    #expect(geometryFailure(try resolver.outlineFace(.selector("sans.source"), sha256: sourceSansRegular, weight: 700)) == .selection(.unavailableStyle(familyID: "source-sans-3", weight: 700, slope: .upright)))
+}
+
+private func geometryFailure(_ body: @autoclosure () throws(GlyphGeometryError) -> OutlineFace) -> GlyphGeometryError? {
+    do { _ = try body(); return nil } catch { return error }
+}
+
+/// A pinned identity of a variable face binds a named instance: the default one, or the
+/// stated weight. Outlines and advances are those of the instance, as by style request.
+@Test func exactIdentityServesVariableFacesAtNamedInstances() throws {
+    let resolver = try FaceResolver.bundled()
+    let byStyle = try resolver.outlineFace(FaceRequest(.selector("sans.interface"), size: 12, face: "regular"))
+    let sha = byStyle.face.sha256
+    let pinned = try resolver.outlineFace(.selector("sans.interface"), sha256: sha)
+    #expect(pinned.face.faceID == "inter/regular" && pinned.face.weight == byStyle.face.weight)
+    #expect(pinned.face.variation == byStyle.face.variation && !pinned.face.variation.isEmpty)
+    #expect(try pinned.outline(for: "g") == byStyle.outline(for: "g"))
+    let bold = try resolver.outlineFace(.selector("sans.interface"), sha256: sha, weight: 700)
+    let boldByStyle = try resolver.outlineFace(FaceRequest(.selector("sans.interface"), weight: 700, size: 12, face: "regular"))
+    #expect(bold.face.sha256 == sha && bold.face.variation == boldByStyle.face.variation)
+    #expect(try bold.outline(for: "g") == boldByStyle.outline(for: "g"))
+    #expect(try bold.outline(for: "g") != pinned.outline(for: "g"))
+    #expect(geometryFailure(try resolver.outlineFace(.selector("sans.interface"), sha256: sha, weight: 450)) == .selection(.unavailableStyle(familyID: "inter", weight: 450, slope: .upright)))
+}
+
+/// Without a stated kind, the identity path serves the family's own resource kind: math and
+/// ornament faces outline; colour emoji faces are refused per glyph, not substituted.
+@Test func exactIdentityServesTheFamilysOwnResourceKind() throws {
+    let catalog = try FontCatalog.bundled()
+    let resolver = FaceResolver(catalog: catalog)
+    for (id, scalar) in [("stix-two-math", Unicode.Scalar(0x2211)!), ("ornaments.classic", Unicode.Scalar(0x2766)!)] {
+        guard case .runtime(let family, _) = catalog.lookup(.familyID(FontFamilyID(id))) else { Issue.record("\(id)"); continue }
+        let face = try resolver.outlineFace(.familyID(id), sha256: family.faces[0].sha256, faceIndex: family.faces[0].faceIndex)
+        #expect(face.face.familyID == id)
+        #expect(try !face.outline(for: scalar).path.isEmpty)
+    }
+    guard case .runtime(let emoji, _) = catalog.lookup(.familyID("twemoji")) else { Issue.record("emoji"); return }
+    let face = try resolver.outlineFace(.familyID("twemoji"), sha256: emoji.faces[0].sha256)
+    let id = try #require(face.glyphID(for: "😀"))
+    #expect(throws: GlyphGeometryError.unsupportedOutline(id)) { try face.outline(for: "😀") }
 }
 
 @Test func outlinesAreFontUnitContoursWithInkBounds() throws {

@@ -227,8 +227,14 @@ extension FaceResolver {
     /// The face of the family named by `query` whose bytes hash to exactly `sha256`
     /// at `faceIndex`. This is how a pinned specimen or snapshot identity is honoured:
     /// a different cut, style or file is an error, never a substitute.
-    public func outlineFace(_ query: FontQuery, sha256: String, faceIndex: UInt32 = 0,
-                            resourceKind: FontResourceKind = .text) throws(GlyphGeometryError) -> OutlineFace {
+    ///
+    /// A variable face is served at a named instance: at `weight` when given, otherwise at
+    /// the face's own OS/2 weight (its default instance). A weight without a named
+    /// instance is refused. For a static face, `weight` must be the face's own weight.
+    /// `resourceKind` nil accepts the family's own kind (the bytes are pinned already);
+    /// a given kind must match it.
+    public func outlineFace(_ query: FontQuery, sha256: String, faceIndex: UInt32 = 0, weight: Int? = nil,
+                            resourceKind: FontResourceKind? = nil) throws(GlyphGeometryError) -> OutlineFace {
         guard sha256.utf8.count == 64,
               sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
             throw .invalidIdentity(sha256)
@@ -236,7 +242,7 @@ extension FaceResolver {
         let found: SelectedStaticFace?
         do {
             found = try StaticFaceSelector.selectExact(query.internalQuery, resourceKind: resourceKind, sha256: sha256,
-                                                       faceIndex: faceIndex, from: catalogProvider)
+                                                       faceIndex: faceIndex, weight: weight, from: catalogProvider)
         } catch {
             throw .selection(FaceSelectionError(error, query: query))
         }
