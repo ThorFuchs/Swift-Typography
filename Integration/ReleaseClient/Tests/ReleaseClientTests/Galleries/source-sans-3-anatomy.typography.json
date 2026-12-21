@@ -1,0 +1,15 @@
+{
+  "profile": "typography.geometry.glyph-anatomy",
+  "data": {
+    "font": {
+      "ref": "sans.source",
+      "sha256": "08df266400933d3178d081a45f94a08814c3e55b4b7dd2e0ff69cb1329f13ab6",
+      "faceIndex": 0
+    },
+    "glyph": "U+0067"
+  },
+  "properties": {
+    "emSize": 320,
+    "showCodepoints": true
+  }
+}

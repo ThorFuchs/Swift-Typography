@@ -1,0 +1,8 @@
+{
+  "fraction": "\\frac{a}{b}+\\frac{x^2+1}{1+x_i}",
+  "root": "\\sqrt[3]{1+\\frac{a}{1+b^2}}",
+  "limits": "\\sum_{k=1}^{n}k^2=\\frac{n(n+1)(2n+1)}{6}",
+  "matrix": "A=\\left(\\begin{matrix}a&b\\\\c&d\\end{matrix}\\right)",
+  "accents": "\\widehat{ABC}+\\vec{v}+\\overline{x_1+x_2}",
+  "primes": "f'(x)+f''(x)+x^{y'}"
+}
