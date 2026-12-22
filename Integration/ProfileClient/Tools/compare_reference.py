@@ -4,10 +4,9 @@
 
 Usage: python3 -I compare_reference.py <dump.json> <Swift-Fonts checkout>/Sources [--report-only]
 
-No tolerance is applied to glyph data: every deviation is counted and the largest is
-printed, so a backend that differs says by how much. Only curve extrema in bounds are
-compared to 1e-9 units, because both sides solve them in floating point. Reference for variable outlines is the FontTools
-model with each point's delta rounded to whole font units, as an instancer writes it.
+Glyphs, clusters, advances, offsets, tags and colours must be equal. Coordinates may
+differ by floating-point noise only (1e-9 units, for sums taken in another order); the
+largest deviation is printed, so a backend that differs says by how much.
 """
 import collections, hashlib, json, sys
 from pathlib import Path
@@ -49,14 +48,16 @@ def main(dump, root, report_only=False):
 
     def drawn(kind, ours, reference, label):
         """One outline with bounds; records the largest coordinate deviation."""
-        same(kind + " outlines", ours["path"], reference[0], label)
+        ours_, reference_ = ours["path"], reference[0]
+        d = None
+        if [c[0] for c in ours_] == [c[0] for c in reference_]:
+            d = max((abs(x - y) for p, q in zip(ours_, reference_) for x, y in zip(p[1:], q[1:])), default=0)
+            largest[kind] = max(largest[kind], d)
+        else: segments[kind] += 1
+        same(kind + " outlines", reference_ if d is not None and d <= 1e-9 else ours_, reference_, label)
         a, b = ours["bounds"], reference[1]
         near = a is not None and b is not None and all(abs(x - y) <= 1e-9 for x, y in zip(a, b))
         same(kind + " bounds", b if near else a, b, label)
-        if [c[0] for c in ours["path"]] == [c[0] for c in reference[0]]:
-            d = max((abs(x - y) for p, q in zip(ours["path"], reference[0]) for x, y in zip(p[1:], q[1:])), default=0)
-            largest[kind] = max(largest[kind], d)
-        else: segments[kind] += 1
     largest, segments = collections.Counter(), collections.Counter()
 
     # Shaping

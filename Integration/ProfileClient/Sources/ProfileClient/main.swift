@@ -98,6 +98,12 @@ for id in ["source-sans-3", "cascadia-mono"] {
         }
     }
 }
+// Localized forms, where the face has them and where it has not.
+for face in try faces("roboto-serif") + faces("ibm-plex-sans") + faces("alegreya") {
+    for language in ["en", "de", "ro", "ca", "tr", "nl", "pl", "vi", "ro-MD"] {
+        for script in [TextScript.latin, .automatic] { shape(face, "şţ l·l fi iı íj ij ćńóśź", script, language) }
+    }
+}
 // Legacy `kern` table without GPOS kerning.
 for face in try faces("arvo") {
     check(face.layoutFeatures.hasKernTable && face.layoutFeatures.requestable.contains("kern"), "arvo kern table")

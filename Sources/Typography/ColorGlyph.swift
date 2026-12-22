@@ -94,7 +94,7 @@ extension OutlineFace {
         let list = needed.sorted()
         var outlines: [UInt16: GlyphOutline] = [:]
         do {
-            for o in try contours(glyphs: list, limit: 2_000_000) { outlines[o.glyphID] = o }
+            for o in try contours(glyphs: list, limit: 2_000_000, exact: true) { outlines[o.glyphID] = o }
         } catch { throw .geometry(error) }
 
         var built: [UInt16: ColorGlyph] = [:]

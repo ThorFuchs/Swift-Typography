@@ -64,11 +64,11 @@ extension StaticTextShaper {
         let positioning = features.filter { StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
         let emptied = Set(positioning.filter { $0.value == 0 }.map(\.tag.rawValue))
         let base = try verifiedCoreTextFont(face, size: size, emptying: emptied)
-        let features = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
+        let settings = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
         // Explicit OpenType feature settings on a copy of the verified font; the run
         // check below then requires exactly this font.
-        let font = features.isEmpty ? base : CTFontCreateCopyWithAttributes(base, size, nil,
-            CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: features.map {
+        let font = settings.isEmpty ? base : CTFontCreateCopyWithAttributes(base, size, nil,
+            CTFontDescriptorCreateWithAttributes([kCTFontFeatureSettingsAttribute: settings.map {
                 [kCTFontOpenTypeFeatureTag: $0.tag.rawValue, kCTFontOpenTypeFeatureValue: Int($0.value)] as CFDictionary
             }] as CFDictionary))
         // A named instance may report its own PostScript name (verifiedCoreTextFont checked it).

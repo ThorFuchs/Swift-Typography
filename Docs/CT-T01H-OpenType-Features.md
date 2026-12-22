@@ -18,6 +18,10 @@ Follows CT-T01E/F/G. Lets a request set OpenType features (for example proportio
 
 `Tests/TypographyTests/OpenTypeFeatureTests.swift` checks effects against the face's own cmap and hmtx on the backend under test: default Source Sans 3 figures are uniform and `pnum` makes them non-uniform; `onum` and `zero` change glyphs (Source Sans 3 and Cascadia Mono); `smcp` changes `abc`; `office` ligates by default and `liga` = 0 gives the nominal glyphs; `AV` is kerned by default and `kern` = 0 gives exactly the nominal advance sum. CoreText ignores a `kern` = 0 feature setting (A/V keeps its -14 unit GPOS pair on Xcode 27.2), so the CoreText shaper also sets `kCTKernAttributeName` = 0, CoreText's switch for no kerning. `featureParityReport` prints `CT-T01H-PARITY` lines for comparing the Apple and Linux logs.
 
+## Per run
+
+[CT-T01L](CT-T01L-Specimen-API.md) sets features per run on an exact face and there also accepts `mark` and `mkmk`. A face whose only kerning is a legacy `kern` table (Arvo) accepts `kern`.
+
 ## Holds
 
 Per-range features, alternates above 1, variation axes, letter spacing and fallback remain unsupported.

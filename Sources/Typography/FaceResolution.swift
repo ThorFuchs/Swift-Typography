@@ -312,6 +312,7 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
 /// The writing system of a measured run, one per call. CJK cases name the language,
 /// which selects the face's regional forms (`locl`): the same Han character can take a
 /// different glyph in Simplified Chinese, Traditional Chinese, Japanese and Korean.
+/// Latin and Greek runs may contain common punctuation and symbols (`€`, `≠`, `→`, `№`).
 /// A CJK run may contain Latin letters and CJK punctuation; an emoji run holds emoji
 /// and their sequences (ZWJ, variation selectors, skin-tone modifiers, flags, keycaps).
 /// An automatic run leaves the script to the backend: HarfBuzz guesses it from the text
