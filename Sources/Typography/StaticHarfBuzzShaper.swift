@@ -69,14 +69,22 @@ extension StaticTextShaper {
             }
             let scale = size / Double(expected.unitsPerEm)
             var x = 0.0, y = 0.0, result: [RawPositionedTextGlyph] = []
-            for run in ShapingRunScript.runs(text, default: script.defaultRunScript) {
+            // An automatic run is one buffer whose script HarfBuzz guesses from the text.
+            let runs = script == .automatic ? [(start: 0, length: units.count, script: ShapingRunScript.common)]
+                : ShapingRunScript.runs(text, default: script.defaultRunScript)
+            for run in runs {
                 guard let buffer = hb_buffer_create() else { throw StaticTextError.backendUnavailable }
                 defer { hb_buffer_destroy(buffer) }
                 units.withUnsafeBufferPointer {
                     hb_buffer_add_utf16(buffer, $0.baseAddress, Int32($0.count), UInt32(run.start), Int32(run.length))
                 }
-                hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
-                hb_buffer_set_script(buffer, run.script.harfBuzz)
+                if script == .automatic {
+                    hb_buffer_guess_segment_properties(buffer)
+                    guard hb_buffer_get_direction(buffer) == HB_DIRECTION_LTR else { throw StaticTextError.unsupportedParameters }
+                } else {
+                    hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
+                    hb_buffer_set_script(buffer, run.script.harfBuzz)
+                }
                 if let language = script.language {
                     language.withCString { hb_buffer_set_language(buffer, hb_language_from_string($0, -1)) }
                 }
