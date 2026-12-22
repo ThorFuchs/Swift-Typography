@@ -44,7 +44,7 @@ its own geometry. Section-break semantics and accessibility are separate
 from ornamental presentation. A private-use scalar must not become
 unqualified document text; PDF/EPUB export qualification is still open.
 
-Swift-Typography 0.3.0 depends on Swift-Fonts with
+Swift-Typography 0.3.1 depends on Swift-Fonts with
 `.upToNextMinor(from: "0.3.0")`. No font binaries
 or duplicate SVGs are included in Swift-Typography.
 
