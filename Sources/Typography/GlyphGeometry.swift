@@ -43,6 +43,10 @@ public struct GlyphOutline: Hashable, Sendable {
     /// Horizontal advance in font units: `hmtx`, or for a named instance the backend's HVAR-applied value.
     public let advance: Double
     public let bounds: GlyphBounds?
+    /// The box around every point of `path`, on-curve and control points alike, in
+    /// font units: the control box of FreeType's `FT_Outline_Get_CBox`, which CoreText
+    /// reports as ink for CFF faces. Nil for a zero-ink glyph.
+    public let controlBounds: GlyphBounds?
     public let path: [GlyphPathElement]
 }
 
@@ -140,6 +144,14 @@ public struct OutlineFace: Sendable {
         try outlines(glyphs: [id])[0]
     }
 
+    /// The box the face stores for a TrueType glyph (its `glyf` header), in font units,
+    /// which CoreText reports as the glyph's ink. Nil for CFF faces, named instances of a
+    /// variable face, glyphs without contours, invalid glyph IDs and damaged data.
+    public func storedBounds(glyph id: UInt16) -> GlyphBounds? {
+        guard selected.face.instance == nil, let box = selected.face.raw.sfnt.storedGlyphBox(glyph: id) else { return nil }
+        return GlyphBounds(minX: Double(box.xMin), minY: Double(box.yMin), maxX: Double(box.xMax), maxY: Double(box.yMax))
+    }
+
     /// Outlines for several glyph IDs from one backend face (order kept, duplicates allowed).
     public func outlines(glyphs ids: [UInt16]) throws(GlyphGeometryError) -> [GlyphOutline] {
         let face = selected.face
@@ -164,7 +176,8 @@ public struct OutlineFace: Sendable {
                     guard total <= 100_000 else { throw StaticOutlineError.limitExceeded }
                     let path = GlyphGeometryBackend.canonical(contour)
                     let outline = GlyphOutline(glyphID: id, advance: try instanceAdvances[id] ?? Double(face.raw.advance(for: id)),
-                                               bounds: GlyphGeometryBackend.inkBounds(path), path: path)
+                                               bounds: GlyphGeometryBackend.inkBounds(path),
+                                               controlBounds: GlyphGeometryBackend.controlBounds(path), path: path)
                     cache[id] = outline
                     return outline
                 }
@@ -337,6 +350,25 @@ enum GlyphGeometryBackend {
         if abs(v - whole) <= tolerance { return whole }
         let fine = (v * 64).rounded() / 64
         return tolerance < 1.0 / 256 && abs(v - fine) <= tolerance ? fine : v
+    }
+
+    /// The box around every point of the path, control points included (FontTools `ControlBoundsPen`).
+    static func controlBounds(_ path: [GlyphPathElement]) -> GlyphBounds? {
+        var points: [GlyphPoint] = []
+        for element in path {
+            switch element {
+            case .move(let a), .line(let a): points.append(a)
+            case .quadratic(let c, let e): points += [c, e]
+            case .cubic(let a, let b, let e): points += [a, b, e]
+            case .close: break
+            }
+        }
+        guard let first = points.first else { return nil }
+        var box = (first.x, first.y, first.x, first.y)
+        for p in points.dropFirst() {
+            box = (Swift.min(box.0, p.x), Swift.min(box.1, p.y), Swift.max(box.2, p.x), Swift.max(box.3, p.y))
+        }
+        return GlyphBounds(minX: box.0, minY: box.1, maxX: box.2, maxY: box.3)
     }
 
     /// Ink bounds with exact quadratic and cubic extrema (FontTools `BoundsPen`).
