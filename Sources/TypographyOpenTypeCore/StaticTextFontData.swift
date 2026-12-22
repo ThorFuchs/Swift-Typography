@@ -21,7 +21,11 @@ package struct StaticTextFontData: Sendable {
     package let weight: Int
     package let italic, oblique: Bool
     /// Feature tags listed in the GSUB and GPOS FeatureLists (any script/language).
-    package let layoutFeatureTags: Set<String>
+    package var layoutFeatureTags: Set<String> { substitution.features.union(positioning.features) }
+    /// What the GSUB and GPOS tables list; empty for an absent table.
+    package let substitution, positioning: OpenTypeLayoutDirectory
+    /// The face has a non-empty legacy `kern` table.
+    package let hasKernTable: Bool
     /// `fvar` axes and named instances; nil for a static face.
     package let variations: OpenTypeVariations?
     private let cmap: OpenTypeCmap
@@ -61,35 +65,16 @@ package struct StaticTextFontData: Sendable {
         postScriptName = names.best([6])
         weight = w; self.italic = italic; self.oblique = oblique
         cmap = map; horizontal = hmtx; metricCount = count
-        var tags = Set<String>()
-        for tag in ["GSUB", "GPOS"] where sfnt.tables.contains(where: { $0.tag == tag && $0.length > 0 }) {
-            tags.formUnion(try Self.featureTags(OpenTypeCheckedReader(bytes: try sfnt.table(tag))))
+        func layout(_ tag: String) throws -> OpenTypeLayoutDirectory {
+            guard sfnt.tables.contains(where: { $0.tag == tag && $0.length > 0 }) else { return OpenTypeLayoutDirectory() }
+            return try OpenTypeLayoutDirectory(table: sfnt.table(tag))
         }
-        layoutFeatureTags = tags
+        substitution = try layout("GSUB"); positioning = try layout("GPOS")
+        hasKernTable = sfnt.tables.contains { $0.tag == "kern" && $0.length > 0 }
         variations = sfnt.tables.contains(where: { $0.tag == "fvar" })
             ? try OpenTypeVariations(fvar: try sfnt.table("fvar"),
                                      mvar: sfnt.tables.contains(where: { $0.tag == "MVAR" }) ? try sfnt.table("MVAR") : nil,
                                      names: names) : nil
-    }
-
-    /// GSUB/GPOS header → FeatureList → FeatureRecord tags. Bounded and checked.
-    private static func featureTags(_ r: OpenTypeCheckedReader) throws -> Set<String> {
-        try r.span(0, 10)
-        let major = try r.u16(0)
-        try otRequire(major == 1, "layout table version")
-        let list = try r.u16(6)
-        guard list > 0 else { return [] }
-        let count = try r.u16(list)
-        try otRequire(count <= 4096, "feature count")
-        try r.span(list + 2, try otMultiply(count, 6))
-        var tags = Set<String>()
-        for i in 0..<count {
-            let p = list + 2 + i * 6
-            let raw = r.bytes[p..<(p + 4)]
-            try otRequire(raw.allSatisfy { (0x20...0x7E).contains($0) }, "feature tag")
-            tags.insert(String(decoding: raw, as: UTF8.self))
-        }
-        return tags
     }
 
     package func glyph(for scalar: UInt32) throws -> UInt16 { try cmap.glyph(for: scalar) }

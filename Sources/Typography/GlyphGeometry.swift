@@ -124,7 +124,7 @@ public struct OutlineFace: Sendable {
         metrics = FontUnitMetrics(unitsPerEm: selected.identity.unitsPerEm, ascender: Double(raw.ascender),
                                   descender: Double(raw.descender), lineGap: Double(raw.lineGap),
                                   xHeight: selected.face.unvariedXHeight.flatMap { $0 > 0 ? Double($0) : nil },
-                                  capHeight: raw.capHeight.flatMap { $0 > 0 ? Double($0) : nil })
+                                  capHeight: selected.face.unvariedCapHeight.flatMap { $0 > 0 ? Double($0) : nil })
     }
 
     /// Nominal cmap lookup in this exact face; nil when the scalar is unmapped.
@@ -161,6 +161,13 @@ public struct OutlineFace: Sendable {
         if let first = ids.first, face.raw.sfnt.tables.contains(where: { excluded.contains($0.tag) }) {
             throw .unsupportedOutline(first)
         }
+        return try contours(glyphs: ids, limit: 100_000)
+    }
+
+    /// Outlines of checked glyph IDs, whatever colour tables the face has besides.
+    /// `limit` bounds the path elements of all distinct glyphs together.
+    func contours(glyphs ids: [UInt16], limit: Int) throws(GlyphGeometryError) -> [GlyphOutline] {
+        let face = selected.face
         let unitsPerEm = Double(face.identity.unitsPerEm)
         var current: UInt16 = ids.first ?? 0
         do {
@@ -173,7 +180,7 @@ public struct OutlineFace: Sendable {
                     if let hit = cache[id] { return hit }
                     let contour = try load(id)
                     total += contour.commands.count
-                    guard total <= 100_000 else { throw StaticOutlineError.limitExceeded }
+                    guard total <= limit else { throw StaticOutlineError.limitExceeded }
                     let path = GlyphGeometryBackend.canonical(contour)
                     let outline = GlyphOutline(glyphID: id, advance: try instanceAdvances[id] ?? Double(face.raw.advance(for: id)),
                                                bounds: GlyphGeometryBackend.inkBounds(path),
@@ -202,6 +209,12 @@ public struct OutlineFace: Sendable {
             default: throw .shaping(.backendFailure)
             }
         } catch { throw .shaping(.backendFailure) }
+        return try fontUnitRun(run, script: script)
+    }
+
+    /// A backend run in font units, with UTF-8 clusters and offsets relative to the pen.
+    func fontUnitRun(_ run: StaticShapedRun, script: TextScript) throws(GlyphGeometryError) -> ShapedGlyphRun {
+        let text = run.text
         let toUnits = Double(run.face.unitsPerEm) / run.sizePoints
         var utf8At: [Int: Int] = [:], u16 = 0, u8 = 0
         for scalar in text.unicodeScalars {
@@ -278,10 +291,10 @@ extension SelectedStaticFace {
         case .familyID(let id): .familyID(id)
         }
     }
-    func with(_ parameters: TextRunParameters) -> SelectedStaticFace {
+    func with(_ parameters: TextRunParameters, face: VerifiedStaticFace? = nil) -> SelectedStaticFace {
         SelectedStaticFace(query: query, familyID: familyID, canonicalSelector: canonicalSelector,
                            familyVersion: familyVersion, faceID: faceID, resourcePath: resourcePath,
-                           face: face, parameters: parameters)
+                           face: face ?? self.face, parameters: parameters)
     }
 }
 

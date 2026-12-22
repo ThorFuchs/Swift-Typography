@@ -7,6 +7,7 @@
 import Foundation
 import CoreText
 import CoreGraphics
+import TypographyOpenTypeCore
 
 extension StaticTextShaper {
     /// CT-T01K: default ignorables (ZWJ, variation selectors, tags) as HarfBuzz treats them.
@@ -17,7 +18,8 @@ extension StaticTextShaper {
     /// one unconsumed the run is shaped once more without it. Clusters are mapped back
     /// to UTF-16 offsets of the caller's text.
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
-                              script: StaticTextScript, features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+                              script: StaticTextScript, language: ShapingLanguage? = nil,
+                              features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
         var kept: [(scalar: Unicode.Scalar, offset: Int)] = []
         var offset = 0
         for scalar in text.unicodeScalars {
@@ -34,7 +36,7 @@ extension StaticTextShaper {
                 position[cursor] = i
                 cursor += item.scalar.value > 0xFFFF ? 2 : 1
             }
-            let (glyphs, width) = try shapeCoreTextOnce(shaped, face: face, size: size, script: script, features: features)
+            let (glyphs, width) = try shapeCoreTextOnce(shaped, face: face, size: size, script: script, language: language, features: features)
             let unconsumed = Set(glyphs.compactMap { glyph -> Int? in
                 guard let i = position[glyph.cluster], StaticTextScript.isDefaultIgnorable(kept[i].scalar.value) else { return nil }
                 return i
@@ -54,8 +56,15 @@ extension StaticTextShaper {
     }
 
     private static func shapeCoreTextOnce(_ text: String, face: VerifiedStaticFace, size: Double,
-                                          script: StaticTextScript, features: [RequestedFeature]) throws -> ([RawPositionedTextGlyph], Double) {
-        let base = try verifiedCoreTextFont(face, size: size)
+                                          script: StaticTextScript, language: ShapingLanguage?,
+                                          features: [RequestedFeature]) throws -> ([RawPositionedTextGlyph], Double) {
+        // CoreText positions marks whatever `mark` and `mkmk` are set to, so switching them
+        // off shapes with a copy of the verified file whose GPOS holds those two features
+        // empty. It serves this run's shaping only; outlines come from the file itself.
+        let positioning = features.filter { StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
+        let emptied = Set(positioning.filter { $0.value == 0 }.map(\.tag.rawValue))
+        let base = try verifiedCoreTextFont(face, size: size, emptying: emptied)
+        let features = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
         // Explicit OpenType feature settings on a copy of the verified font; the run
         // check below then requires exactly this font.
         let font = features.isEmpty ? base : CTFontCreateCopyWithAttributes(base, size, nil,
@@ -72,7 +81,9 @@ extension StaticTextShaper {
         // which is what HarfBuzz selects for `el` (no ELL system in the font). Modern Greek
         // therefore passes no language; Latin keeps `en`. Observed on Xcode 27.2 CI.
         // CT-T01K: CJK runs pass their language, which selects the face's regional forms.
-        if script == .latin, let language = script.language {
+        if let language, language.selectsForms(in: face.raw, script: script) {
+            attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language.tag
+        } else if script == .latin, let language = script.language {
             attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language
         } else if case .cjk(let language) = script {
             attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language.rawValue
@@ -145,6 +156,11 @@ private enum CoreTextTag {
     static func tagNumber(_ tag: String) -> UInt32 { tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) } }
 }
 
+private extension Double {
+    /// `fvar` coordinates are 16.16 numbers, so an arbitrary request comes back rounded to that grid.
+    func isEqual(to other: Double, within tolerance: Double) -> Bool { abs(self - other) <= tolerance }
+}
+
 /// The PostScript name CoreText reports for a verified face. A named instance may report its
 /// own name (fvar postScriptNameID). An instance without one (Inter, Oswald, Roboto Slab and
 /// others set 0xFFFF) gets a name CoreText derives itself, which no table states; there the
@@ -159,14 +175,25 @@ func coreTextNameMatches(_ font: CTFont, _ face: VerifiedStaticFace) -> Bool {
 
 /// This exact-byte verification is shared by shaping and outline extraction.
 /// The caller uses the returned font synchronously; it is never registered.
-func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CTFont {
+///
+/// `emptying` names GPOS features to leave without lookups (`OpenTypeLayoutDirectory.emptying`);
+/// the font then comes from a copy of the verified bytes that differs in exactly those
+/// feature records, and is checked against that copy.
+func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double, emptying: Set<String> = []) throws -> CTFont {
     let expected = face.identity
+    var bytes = face.bytes, emptiedPositioning: Data?
+    if !emptying.isEmpty {
+        guard let table = try OpenTypeLayoutDirectory.emptying(emptying, in: face.raw.sfnt.table("GPOS")),
+              let copy = face.raw.sfnt.fileBytes(replacing: "GPOS", with: table, faceIndex: Int(expected.faceIndex))
+        else { throw StaticTextError.unsupportedParameters }
+        bytes = Data(copy); emptiedPositioning = Data(table)
+    }
     // A collection yields one descriptor per face, in collection order; a single font one.
-    let descriptors = (CTFontManagerCreateFontDescriptorsFromData(face.bytes as CFData) as? [CTFontDescriptor]) ?? []
+    let descriptors = (CTFontManagerCreateFontDescriptorsFromData(bytes as CFData) as? [CTFontDescriptor]) ?? []
     guard Int(expected.faceIndex) < descriptors.count else { throw StaticTextError.invalidIdentity }
     let descriptor = descriptors[Int(expected.faceIndex)]
-    if expected.faceIndex == 0, face.bytes.prefix(4) != Data("ttcf".utf8) {
-        guard let provider = CGDataProvider(data: face.bytes as CFData), let graphics = CGFont(provider),
+    if expected.faceIndex == 0, bytes.prefix(4) != Data("ttcf".utf8) {
+        guard let provider = CGDataProvider(data: bytes as CFData), let graphics = CGFont(provider),
               graphics.postScriptName as String? == expected.postScriptName,
               graphics.unitsPerEm == expected.unitsPerEm, graphics.numberOfGlyphs == expected.glyphCount else {
             throw StaticTextError.invalidIdentity
@@ -199,7 +226,7 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CT
     let applied = (CTFontCopyVariation(font) as NSDictionary?) as? [NSNumber: NSNumber] ?? [:]
     if let instance = face.instance, let axes = face.raw.variations?.axes {
         for (axis, coordinate) in zip(axes, instance.coordinates) {
-            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue) == coordinate.value
+            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue).isEqual(to: coordinate.value, within: instance.isExplicit ? 0x1p-16 : 0)
             else { throw StaticTextError.substitutedFace }
         }
     } else if !applied.isEmpty {
@@ -216,7 +243,7 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double) throws -> CT
         if entry.length == 0 { throw StaticTextError.invalidIdentity }
         let nativeTag = tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         guard let table = CTFontCopyTable(font, CTFontTableTag(nativeTag), CTFontTableOptions(rawValue: 0)),
-              (table as Data) == (try Data(face.raw.sfnt.table(tag))) else {
+              (table as Data) == (try tag == "GPOS" ? emptiedPositioning ?? Data(face.raw.sfnt.table(tag)) : Data(face.raw.sfnt.table(tag))) else {
             throw StaticTextError.substitutedFace
         }
     }
