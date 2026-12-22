@@ -39,8 +39,8 @@ The choice was between a tested switch and a run without GPOS offsets. It is a *
 - An attached mark has no advance of its own; its base keeps the whole advance.
 - A legacy `kern` value is shared by both glyphs of the pair.
 - `o`, U+0308, U+0304 is `ö` with a macron in a face without `ȫ`.
-- With `mark` = 0, marks that CoreText would place by its own estimate stand at the pen.
-- At coordinates, a kerning variation of half a unit is rounded on its own, before it is added.
+- A mark that the face attaches to nothing stands at the pen, where CoreText places it by its own estimate: with `mark` = 0, and for example `ö` with a macron in Source Sans 3.
+- At coordinates, kerning of half a unit is rounded upwards.
 
 `shape(_:script:)` keeps its CoreText results, so the two calls can divide such a run differently on Apple.
 

@@ -111,12 +111,9 @@ struct VariableCoordinateTests {
         #expect(refusal { () throws(FontVariationError) in try sans.at([]) } == .staticFace(faceID: "source-sans-3/regular"))
     }
 
-    /// IBM Plex Sans "rö": −5 at the default, +1.5 at the location.
-    @Test func variedAdjustmentsRoundTheVariationAlone() {
-        #expect(CommonRunForm.adjustment(-3.5) { -5 } == -3)
-        #expect(CommonRunForm.adjustment(-3.5) { nil } == -4)
-        #expect(CommonRunForm.adjustment(3.5) { 5 } == 3)
-        #expect(CommonRunForm.adjustment(-3.4) { Issue.record("not a tie"); return 0 } == -3)
+    /// IBM Plex Sans "rö" and, in italics, "AV" at width 87.5: −3.5 and −55.5 units.
+    @Test func halfUnitsRoundUpwards() {
+        #expect([-3.5, -55.5, 3.5, -3.4, -3.6, -3.50001, 0].map(CommonRunForm.adjustment) == [-3, -55, 4, -3, -4, -3, 0])
         #expect(CommonRunForm.coordinate(538.5999999999999) == 538.6)
         #expect(CommonRunForm.coordinate(20.789999999999992) == 20.79 && CommonRunForm.coordinate(107.416) == 107.416)
         #expect(CommonRunForm.coordinate(-12.5) == -12.5 && CommonRunForm.coordinate(400) == 400)

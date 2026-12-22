@@ -43,21 +43,20 @@ enum CommonRunForm {
         return out
     }
 
-    /// With `mark` off CoreText may place several marks on one letter by its own estimate
-    /// (Source Sans 3 `q` with acute and breve). Nothing but `mark` moves the first mark off
-    /// the pen, so a letter whose first mark is moved had such an estimate: its marks return
-    /// to the pen. `stacked` gives the distance from the mark before for a mark that the
-    /// face's `mkmk` attaches to it, nil for any other.
-    static func withoutEstimatedMarks(_ glyphs: [Glyph], isMark: (UInt16) -> Bool,
+    /// CoreText places a mark that the face attaches to nothing by its own estimate (Source
+    /// Sans 3 `ö` with macron, or `q` with acute and breve while `mark` is off); HarfBuzz leaves
+    /// it at the pen. `isAttached` says whether the face's `mark` places a mark that is off the
+    /// pen, `stacked` gives the distance from the mark before for a mark that its `mkmk`
+    /// attaches to that one, nil for any other.
+    static func withoutEstimatedMarks(_ glyphs: [Glyph], isMark: (UInt16) -> Bool, isAttached: (Int) throws -> Bool,
                                       stacked: (Int) throws -> (x: Double, y: Double)?) rethrows -> [Glyph] {
-        var out = glyphs, base: Int?, estimated = false
+        var out = glyphs, base: Int?
         for i in glyphs.indices {
             guard let b = base, isMark(glyphs[i].id) else { base = i; continue }
             let pen = glyphs[b].x + glyphs[b].advanceX
-            if i == b + 1 { estimated = abs(glyphs[i].x - pen) > 1e-3 || abs(glyphs[i].y) > 1e-3 }
-            guard estimated else { continue }
+            guard abs(glyphs[i].x - pen) > 1e-3 || abs(glyphs[i].y) > 1e-3 else { continue }
             if i > b + 1, let step = try stacked(i) { out[i] = glyphs[i].moved(x: out[i - 1].x + step.x, y: out[i - 1].y + step.y) }
-            else { out[i] = glyphs[i].moved(x: pen, y: 0) }
+            else if try !isAttached(i) { out[i] = glyphs[i].moved(x: pen, y: 0) }
         }
         return out
     }
@@ -79,14 +78,11 @@ enum CommonRunForm {
         return out
     }
 
-    /// The whole units of a layout adjustment at a variable location. OpenType rounds the
-    /// variation on its own, halves away from zero, and adds it to the default value: −5 and
-    /// +1.5 give −3, where rounding the sum −3.5 gives −4. `atDefault` is asked only when the
-    /// adjustment is half a unit, the one case in which the two differ.
-    static func adjustment(_ value: Double, atDefault: () throws -> Double?) rethrows -> Double {
+    /// A layout adjustment in whole units, halves upwards as HarfBuzz rounds a variation:
+    /// −3.5 is −3. A value within 2⁻¹⁰ of a half is that half; CoreText adds in 16.16 numbers.
+    static func adjustment(_ value: Double) -> Double {
         let half = (value * 2).rounded() / 2
-        guard abs(value - half) <= 1.0 / 64, half != half.rounded(), let base = try atDefault() else { return value.rounded() }
-        return base + (half - base).rounded()
+        return ((abs(value - half) <= 0x1p-10 ? half : value) + 0.5).rounded(.down)
     }
 
     /// The shortest decimal with the same 16.16 value, the precision of `fvar`. CoreText

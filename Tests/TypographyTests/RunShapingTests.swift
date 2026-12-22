@@ -101,13 +101,13 @@ struct RunShapingTests {
         let run = [RawPositionedTextGlyph(id: 1, cluster: 0, x: 0, y: 0, advanceX: 555, advanceY: 0),
                    RawPositionedTextGlyph(id: 9, cluster: 0, x: 242.5, y: 25.2, advanceX: 0, advanceY: 0),
                    RawPositionedTextGlyph(id: 9, cluster: 0, x: 277.5, y: 273.7, advanceX: 0, advanceY: 0)]
-        let plain = CommonRunForm.withoutEstimatedMarks(run, isMark: { $0 == 9 }) { _ in nil }
-        #expect(plain.map(\.x) == [0, 555, 555] && plain.map(\.y) == [0, 0, 0])
-        let stacked = CommonRunForm.withoutEstimatedMarks(run, isMark: { $0 == 9 }) { _ in (-70, 350) }
-        #expect(stacked.map(\.x) == [0, 555, 485] && stacked.map(\.y) == [0, 0, 350])
-        // The first mark at the pen: `mkmk` alone, which stays as reported.
-        let attached = [run[0], run[1].moved(x: 555, y: 0), run[2]]
-        #expect(CommonRunForm.withoutEstimatedMarks(attached, isMark: { $0 == 9 }) { _ in nil }.map(\.x) == [0, 555, 277.5])
+        func placed(attached: Set<Int>, step: (x: Double, y: Double)?) -> [[Double]] {
+            CommonRunForm.withoutEstimatedMarks(run, isMark: { $0 == 9 }) { attached.contains($0) } stacked: { _ in step }.map { [$0.x, $0.y] }
+        }
+        #expect(placed(attached: [], step: nil) == [[0, 0], [555, 0], [555, 0]])
+        #expect(placed(attached: [], step: (-70, 350)) == [[0, 0], [555, 0], [485, 350]])
+        #expect(placed(attached: [1], step: (35, 200)) == [[0, 0], [242.5, 25.2], [277.5, 225.2]])
+        #expect(placed(attached: [1, 2], step: nil) == run.map { [$0.x, $0.y] })
     }
 
     /// Arvo "AV" as CoreText and HarfBuzz divide a legacy kerning value of −102, and an odd one.
@@ -186,7 +186,7 @@ struct RunShapingTests {
         let copy = try OutlineFace(bytes: bytes, identity: SuppliedFaceIdentity(sha256: Digest.hex(Digest.sha256(bytes))))
         let off = [FontFeatureSetting("mark", 0), FontFeatureSetting("mkmk", 0)]
         for text in ["e\u{301} q\u{301}\u{306} x\u{302}\u{301}", "AV To"] {
-            #expect(try copy.shape(text, script: .latin).glyphs == OutlineFace(sans).shape(text, script: .latin, language: nil, features: off).glyphs)
+            #expect(try copy.shape(text, script: .latin, language: nil).glyphs == OutlineFace(sans).shape(text, script: .latin, language: nil, features: off).glyphs)
         }
     }
 

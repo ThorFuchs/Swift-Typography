@@ -65,17 +65,31 @@ extension StaticTextShaper {
         let isMark: (UInt16) -> Bool = { face.raw.sfnt.isMarkGlyph($0) }
         var glyphs = CommonRunForm.attachingMarks(raw, isMark: isMark)
         func value(_ tag: String) -> UInt32? { features.first { $0.tag.rawValue == tag }?.value }
-        if value("mark") == 0 {
-            // `mkmk` attaches a mark exactly where switching it off moves that mark.
-            var both: [RawPositionedTextGlyph]?, without: [RawPositionedTextGlyph]?
+        if face.raw.positioning.features.contains("mark") {
+            // The same text with neither feature, and with `mkmk` alone switched off. A mark
+            // that does not move between two of them owes its place to no feature that differs.
+            // Nil for supplied bytes whose features cannot be emptied; marks then stay put.
+            let others = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
+            var known: [String: [RawPositionedTextGlyph]] = [:]
+            func run(_ off: String...) throws -> [RawPositionedTextGlyph]? {
+                let key = off.joined(separator: " ")
+                if let run = known[key] { return run }
+                guard let table = try? face.raw.sfnt.table("GPOS"), off.isEmpty || (try? OpenTypeLayoutDirectory.emptying(Set(off), in: table)) != nil
+                else { return nil }
+                let run = try shape(others + off.map { .init(tag: try OpenTypeRequestTag($0), value: 0) })
+                guard run.map(\.id) == raw.map(\.id) else { throw StaticTextError.invalidShapedRun }
+                known[key] = run
+                return run
+            }
+            func differ(_ a: RawPositionedTextGlyph, _ b: RawPositionedTextGlyph) -> Bool { abs(a.x - b.x) > 1e-3 || abs(a.y - b.y) > 1e-3 }
+            let hasStacking = face.raw.positioning.features.contains("mkmk"), stacks = hasStacking && value("mkmk") != 0
             glyphs = try CommonRunForm.withoutEstimatedMarks(glyphs, isMark: isMark) { i in
-                guard value("mkmk") != 0, face.raw.positioning.features.contains("mkmk") else { return nil }
-                let others = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
-                let a = try both ?? shape(others), b = try without ?? shape(others + [.init(tag: OpenTypeRequestTag("mkmk"), value: 0)])
-                both = a; without = b
-                guard a.map(\.id) == raw.map(\.id), b.map(\.id) == raw.map(\.id) else { throw StaticTextError.invalidShapedRun }
-                guard abs(a[i].x - b[i].x) > 1e-3 || abs(a[i].y - b[i].y) > 1e-3 else { return nil }
-                return (a[i].x - a[i - 1].x, a[i].y - a[i - 1].y)
+                guard value("mark") != 0 else { return false }
+                guard let none = hasStacking ? try run("mark", "mkmk") : try run("mark") else { return true }
+                return differ(raw[i], none[i])
+            } stacked: { i in
+                guard stacks, let both = try run(), let without = try run("mkmk") else { return nil }
+                return differ(both[i], without[i]) ? (both[i].x - both[i - 1].x, both[i].y - both[i - 1].y) : nil
             }
         }
         if face.instance == nil, face.raw.hasKernTable, !face.raw.positioning.features.contains("kern"), value("kern") != 0 {
@@ -131,20 +145,6 @@ extension StaticTextShaper {
         var result: [RawPositionedTextGlyph] = []
         let deletedGlyph = CGGlyph(0xFFFF)
         var penX = 0.0, gridX = 0.0  // unrounded and grid pen positions (instances only)
-        // The same run at the default location, shaped when a rounding depends on it.
-        let away = face.instance.flatMap { $0.isExplicit && !$0.isDefault(of: face.raw.variations?.axes ?? []) ? $0 : nil }
-        var atDefault: [RawPositionedTextGlyph]?
-        func defaultAdjustment(_ index: Int, _ glyph: UInt16) throws -> Double? {
-            guard let away, let axes = face.raw.variations?.axes else { return nil }
-            if atDefault == nil {
-                let origin = VariationInstance(coordinates: axes.map { .init(tag: $0.tag, value: $0.defaultValue) },
-                                               postScriptName: nil, weight: away.weight, isExplicit: true)
-                atDefault = try shapeCoreTextOnce(text, face: face.applying(origin), size: size, script: script,
-                                                  language: language, features: features).0
-            }
-            guard let run = atDefault, index < run.count, run[index].id == glyph else { return nil }
-            return (run[index].advanceX * Double(face.identity.unitsPerEm) / size).rounded() - Double(try face.raw.advance(for: glyph))
-        }
         for item in runs {
             guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
             let run = item as! CTRun
@@ -176,9 +176,8 @@ extension StaticTextShaper {
                 let toUnits = Double(face.identity.unitsPerEm) / size, toPoints = size / Double(face.identity.unitsPerEm)
                 for i in 0..<count where glyphs[i] != deletedGlyph {
                     let base = (Double(nominal[i].width) * toUnits).rounded()
-                    let adjust = try CommonRunForm.adjustment((Double(advances[i].width) - Double(nominal[i].width)) * toUnits) {
-                        try defaultAdjustment(result.count, glyphs[i])
-                    }
+                    let varied = (Double(advances[i].width) - Double(nominal[i].width)) * toUnits
+                    let adjust = face.instance?.isExplicit == true ? CommonRunForm.adjustment(varied) : varied.rounded()
                     let offset = ((Double(positions[i].x) - penX) * toUnits).rounded()
                     let advance = (base + adjust) * toPoints
                     result.append(.init(id: glyphs[i], cluster: indices[i], x: gridX + offset * toPoints,
