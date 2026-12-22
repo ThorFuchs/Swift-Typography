@@ -314,10 +314,15 @@ public enum FaceSelectionError: Error, Hashable, Sendable {
 /// different glyph in Simplified Chinese, Traditional Chinese, Japanese and Korean.
 /// A CJK run may contain Latin letters and CJK punctuation; an emoji run holds emoji
 /// and their sequences (ZWJ, variation selectors, skin-tone modifiers, flags, keycaps).
+/// An automatic run leaves the script to the backend: HarfBuzz guesses it from the text
+/// (`hb_buffer_guess_segment_properties`), CoreText itemizes the line itself, and no
+/// language is passed. It accepts every scalar the face maps, for text that mixes
+/// scripts and symbols, such as a formula's text. It must still be left to right.
 public enum TextScript: String, Hashable, Sendable, CaseIterable {
     case latin, greek
     case simplifiedChinese, traditionalChinese, japanese, korean
     case emoji
+    case automatic
 
     var internalScript: StaticTextScript {
         switch self {
@@ -328,6 +333,7 @@ public enum TextScript: String, Hashable, Sendable, CaseIterable {
         case .japanese: .cjk(.japanese)
         case .korean: .cjk(.korean)
         case .emoji: .emoji
+        case .automatic: .automatic
         }
     }
 }

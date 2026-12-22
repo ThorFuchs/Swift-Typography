@@ -122,6 +122,8 @@ enum StaticTextScript: Equatable, Sendable {
     case latin, greek
     case cjk(CJKLanguage)
     case emoji
+    /// The backend chooses the script; any mapped scalar; no language.
+    case automatic
 
     enum CJKLanguage: String, Equatable, Sendable {
         case simplifiedChinese = "zh-Hans", traditionalChinese = "zh-Hant", japanese = "ja", korean = "ko"
@@ -133,7 +135,7 @@ enum StaticTextScript: Equatable, Sendable {
         case .latin: "en"
         case .greek: "el"
         case .cjk(let language): language.rawValue
-        case .emoji: nil
+        case .emoji, .automatic: nil
         }
     }
 
@@ -143,7 +145,7 @@ enum StaticTextScript: Equatable, Sendable {
         case .latin: .latin
         case .greek: .greek
         case .cjk: .han
-        case .emoji: .common
+        case .emoji, .automatic: .common
         }
     }
 
@@ -156,6 +158,7 @@ enum StaticTextScript: Equatable, Sendable {
         case .greek: return common || (0x0370...0x03FF).contains(s) || (0x1F00...0x1FFF).contains(s)
         case .cjk: return common || Self.isLatinLetter(s) || ShapingRunScript.of(s) != .common || Self.isCJKCommon(s)
         case .emoji: return Self.isEmojiScalar(s)
+        case .automatic: return s >= 0x20 && !(0x7F...0x9F).contains(s)
         }
     }
 
