@@ -333,6 +333,9 @@ struct RunShapingOptions: Sendable {
     /// Nil keeps the script's own language.
     var language: ShapingLanguage?
     var features: [RequestedFeature] = []
+    /// Report glyphs as HarfBuzz does on every backend (`CommonRunForm`). Off for
+    /// `shape(_:script:)`, whose CoreText results stay as they were.
+    var commonForm = false
 }
 
 enum StaticTextShaper {
@@ -371,7 +374,7 @@ enum StaticTextShaper {
         }
         #if canImport(CoreText) && canImport(CoreGraphics)
         let (glyphs, width) = try shapeCoreText(text, face: face, size: parameters.sizePoints, script: script,
-                                                  language: options.language, features: features)
+                                                  language: options.language, features: features, commonForm: options.commonForm)
         #elseif os(Linux)
         let (glyphs, width) = try shapeHarfBuzz(text, face: face, size: parameters.sizePoints, script: script,
                                                   language: options.language, features: features)
@@ -379,21 +382,6 @@ enum StaticTextShaper {
         throw StaticTextError.backendUnavailable
         #endif
         return try finish(text, face: face, size: parameters.sizePoints, backend: backend, raw: glyphs, width: width)
-    }
-
-    /// CoreText places an attached mark by splitting the advance of its base: `f` with an
-    /// acute reports 218 and 74 units where HarfBuzz reports 292, 0 and an offset of −74.
-    /// This gives the base the whole advance and the mark none, as HarfBuzz does. Every
-    /// glyph keeps its absolute position and the run its width.
-    static func attachingMarks(_ glyphs: [RawPositionedTextGlyph], isMark: (UInt16) -> Bool) -> [RawPositionedTextGlyph] {
-        var out = glyphs, base: Int?
-        for i in glyphs.indices {
-            guard let b = base, isMark(glyphs[i].id) else { base = i; continue }
-            let g = glyphs[i], h = out[b]
-            out[b] = .init(id: h.id, cluster: h.cluster, x: h.x, y: h.y, advanceX: h.advanceX + g.advanceX, advanceY: h.advanceY + g.advanceY)
-            out[i] = .init(id: g.id, cluster: g.cluster, x: g.x, y: g.y, advanceX: 0, advanceY: 0)
-        }
-        return out
     }
 
     private static func finish(_ text: String, face: VerifiedStaticFace, size: Double,

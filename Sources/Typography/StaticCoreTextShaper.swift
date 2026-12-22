@@ -19,7 +19,7 @@ extension StaticTextShaper {
     /// to UTF-16 offsets of the caller's text.
     static func shapeCoreText(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript, language: ShapingLanguage? = nil,
-                              features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+                              features: [RequestedFeature] = [], commonForm: Bool = false) throws -> ([RawPositionedTextGlyph], Double) {
         var kept: [(scalar: Unicode.Scalar, offset: Int)] = []
         var offset = 0
         for scalar in text.unicodeScalars {
@@ -27,6 +27,7 @@ extension StaticTextShaper {
             if mapped || !StaticTextScript.isDefaultIgnorable(scalar.value) { kept.append((scalar, offset)) }
             offset += scalar.value > 0xFFFF ? 2 : 1
         }
+        if commonForm { kept = CommonRunForm.composing(kept) { (try? face.raw.glyph(for: $0.value)) != nil } }
         for attempt in 0..<2 {
             var shaped = ""
             shaped.unicodeScalars.append(contentsOf: kept.map(\.scalar))
@@ -36,7 +37,10 @@ extension StaticTextShaper {
                 position[cursor] = i
                 cursor += item.scalar.value > 0xFFFF ? 2 : 1
             }
-            let (glyphs, width) = try shapeCoreTextOnce(shaped, face: face, size: size, script: script, language: language, features: features)
+            let (raw, width) = try shapeCoreTextOnce(shaped, face: face, size: size, script: script, language: language, features: features)
+            let glyphs = !commonForm ? raw : try inCommonForm(raw, face: face, size: size, features: features) {
+                try shapeCoreTextOnce(shaped, face: face, size: size, script: script, language: language, features: $0).0
+            }
             let unconsumed = Set(glyphs.compactMap { glyph -> Int? in
                 guard let i = position[glyph.cluster], StaticTextScript.isDefaultIgnorable(kept[i].scalar.value) else { return nil }
                 return i
@@ -53,6 +57,33 @@ extension StaticTextShaper {
             }, width)
         }
         throw StaticTextError.invalidShapedRun
+    }
+
+    /// The run as HarfBuzz reports it. `shape` shapes the same text again with other features.
+    private static func inCommonForm(_ raw: [RawPositionedTextGlyph], face: VerifiedStaticFace, size: Double, features: [RequestedFeature],
+                                     shape: ([RequestedFeature]) throws -> [RawPositionedTextGlyph]) throws -> [RawPositionedTextGlyph] {
+        let isMark: (UInt16) -> Bool = { face.raw.sfnt.isMarkGlyph($0) }
+        var glyphs = CommonRunForm.attachingMarks(raw, isMark: isMark)
+        func value(_ tag: String) -> UInt32? { features.first { $0.tag.rawValue == tag }?.value }
+        if value("mark") == 0 {
+            // `mkmk` attaches a mark exactly where switching it off moves that mark.
+            var both: [RawPositionedTextGlyph]?, without: [RawPositionedTextGlyph]?
+            glyphs = try CommonRunForm.withoutEstimatedMarks(glyphs, isMark: isMark) { i in
+                guard value("mkmk") != 0, face.raw.positioning.features.contains("mkmk") else { return nil }
+                let others = features.filter { !StaticFeaturePolicy.markPositioning.contains($0.tag.rawValue) }
+                let a = try both ?? shape(others), b = try without ?? shape(others + [.init(tag: OpenTypeRequestTag("mkmk"), value: 0)])
+                both = a; without = b
+                guard a.map(\.id) == raw.map(\.id), b.map(\.id) == raw.map(\.id) else { throw StaticTextError.invalidShapedRun }
+                guard abs(a[i].x - b[i].x) > 1e-3 || abs(a[i].y - b[i].y) > 1e-3 else { return nil }
+                return (a[i].x - a[i - 1].x, a[i].y - a[i - 1].y)
+            }
+        }
+        if face.instance == nil, face.raw.hasKernTable, !face.raw.positioning.features.contains("kern"), value("kern") != 0 {
+            glyphs = CommonRunForm.sharingLegacyKerning(glyphs, unit: size / Double(face.identity.unitsPerEm), isMark: isMark) {
+                (try? face.raw.advance(for: $0)).map { Double($0) }
+            }
+        }
+        return glyphs
     }
 
     private static func shapeCoreTextOnce(_ text: String, face: VerifiedStaticFace, size: Double,
@@ -100,6 +131,20 @@ extension StaticTextShaper {
         var result: [RawPositionedTextGlyph] = []
         let deletedGlyph = CGGlyph(0xFFFF)
         var penX = 0.0, gridX = 0.0  // unrounded and grid pen positions (instances only)
+        // The same run at the default location, shaped when a rounding depends on it.
+        let away = face.instance.flatMap { $0.isExplicit && !$0.isDefault(of: face.raw.variations?.axes ?? []) ? $0 : nil }
+        var atDefault: [RawPositionedTextGlyph]?
+        func defaultAdjustment(_ index: Int, _ glyph: UInt16) throws -> Double? {
+            guard let away, let axes = face.raw.variations?.axes else { return nil }
+            if atDefault == nil {
+                let origin = VariationInstance(coordinates: axes.map { .init(tag: $0.tag, value: $0.defaultValue) },
+                                               postScriptName: nil, weight: away.weight, isExplicit: true)
+                atDefault = try shapeCoreTextOnce(text, face: face.applying(origin), size: size, script: script,
+                                                  language: language, features: features).0
+            }
+            guard let run = atDefault, index < run.count, run[index].id == glyph else { return nil }
+            return (run[index].advanceX * Double(face.identity.unitsPerEm) / size).rounded() - Double(try face.raw.advance(for: glyph))
+        }
         for item in runs {
             guard CFGetTypeID(item as CFTypeRef) == CTRunGetTypeID() else { throw StaticTextError.invalidShapedRun }
             let run = item as! CTRun
@@ -131,7 +176,9 @@ extension StaticTextShaper {
                 let toUnits = Double(face.identity.unitsPerEm) / size, toPoints = size / Double(face.identity.unitsPerEm)
                 for i in 0..<count where glyphs[i] != deletedGlyph {
                     let base = (Double(nominal[i].width) * toUnits).rounded()
-                    let adjust = ((Double(advances[i].width) - Double(nominal[i].width)) * toUnits).rounded()
+                    let adjust = try CommonRunForm.adjustment((Double(advances[i].width) - Double(nominal[i].width)) * toUnits) {
+                        try defaultAdjustment(result.count, glyphs[i])
+                    }
                     let offset = ((Double(positions[i].x) - penX) * toUnits).rounded()
                     let advance = (base + adjust) * toPoints
                     result.append(.init(id: glyphs[i], cluster: indices[i], x: gridX + offset * toPoints,
@@ -148,8 +195,7 @@ extension StaticTextShaper {
                     y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
             }
         }
-        return (attachingMarks(result) { face.raw.sfnt.isMarkGlyph($0) },
-                face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
+        return (result, face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 }
 
@@ -207,12 +253,12 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double, emptying: Se
     let font: CTFont
     if let instance = face.instance {
         let variation = Dictionary(uniqueKeysWithValues: instance.coordinates.map {
-            (NSNumber(value: CoreTextTag.tagNumber($0.tag)), NSNumber(value: $0.value))
+            (NSNumber(value: CoreTextTag.tagNumber($0.tag)), NSNumber(value: instance.isExplicit ? CommonRunForm.coordinate($0.value) : $0.value))
         })
         // CoreText applies automatic optical sizing (opsz = point size) on top of an explicit
         // variation; pin it to the instance's own opsz, or switch it off, so the drawn
         // coordinates are exactly the instance's at every size.
-        let opticalSize: Any = instance.value("opsz").map { NSNumber(value: $0) } ?? ("none" as NSString)
+        let opticalSize: Any = instance.value("opsz").map { NSNumber(value: instance.isExplicit ? CommonRunForm.coordinate($0) : $0) } ?? ("none" as NSString)
         let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor,
             [kCTFontVariationAttribute: variation as NSDictionary,
              kCTFontOpticalSizeAttribute: opticalSize] as CFDictionary)

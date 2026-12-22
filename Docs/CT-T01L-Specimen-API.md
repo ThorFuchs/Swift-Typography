@@ -32,6 +32,18 @@ extension OutlineFace {
 
 The choice was between a tested switch and a run without GPOS offsets. It is a **switch**, because removing offsets after shaping would also remove kerning and could not tell `mark` from `mkmk`. HarfBuzz honours 0 and 1. CoreText positions marks regardless, so for 0 it shapes with a copy of the verified file in which those two feature records have no lookups. The copy differs in nothing else, never leaves the call, and is refused if a face shares such a record with another feature; no runtime face does. `ccmp` still composes: `é` from `e` and U+0301 stays one glyph.
 
+## One form on both platforms
+
+`shape(_:script:language:features:)` reports a run as HarfBuzz divides it. Where CoreText draws the same run in another form, the result is brought over (`CommonRunForm`), without tolerances:
+
+- An attached mark has no advance of its own; its base keeps the whole advance.
+- A legacy `kern` value is shared by both glyphs of the pair.
+- `o`, U+0308, U+0304 is `ö` with a macron in a face without `ȫ`.
+- With `mark` = 0, marks that CoreText would place by its own estimate stand at the pen.
+- At coordinates, a kerning variation of half a unit is rounded on its own, before it is added.
+
+`shape(_:script:)` keeps its CoreText results, so the two calls can divide such a run differently on Apple.
+
 ## Coordinates
 
 - An axis that is not named takes its default, not the value of the current location. An unknown axis, a repeated axis, a value outside the range or a non-finite value is an error. Nothing is clamped.

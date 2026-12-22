@@ -4,6 +4,9 @@
 import Foundation
 import Testing
 @testable import Typography
+#if canImport(CoreText)
+import CoreText
+#endif
 
 private func variable(_ id: String) throws -> OutlineFace {
     let resolver = try FaceResolver.bundled()
@@ -108,6 +111,37 @@ struct VariableCoordinateTests {
         #expect(refusal { () throws(FontVariationError) in try sans.at([]) } == .staticFace(faceID: "source-sans-3/regular"))
     }
 
+    /// IBM Plex Sans "rö": −5 at the default, +1.5 at the location.
+    @Test func variedAdjustmentsRoundTheVariationAlone() {
+        #expect(CommonRunForm.adjustment(-3.5) { -5 } == -3)
+        #expect(CommonRunForm.adjustment(-3.5) { nil } == -4)
+        #expect(CommonRunForm.adjustment(3.5) { 5 } == 3)
+        #expect(CommonRunForm.adjustment(-3.4) { Issue.record("not a tie"); return 0 } == -3)
+        #expect(CommonRunForm.coordinate(538.5999999999999) == 538.6)
+        #expect(CommonRunForm.coordinate(20.789999999999992) == 20.79 && CommonRunForm.coordinate(107.416) == 107.416)
+        #expect(CommonRunForm.coordinate(-12.5) == -12.5 && CommonRunForm.coordinate(400) == 400)
+        for step in 0..<1000 {
+            let value = 100 + Double(step) * 0.6180339887
+            #expect((CommonRunForm.coordinate(value) * 65_536).rounded() == (value * 65_536).rounded())
+        }
+    }
+
+    /// What CoreText applies for the face's coordinates, to explain a refusal.
+    static func applied(_ face: VerifiedStaticFace) -> String {
+        #if canImport(CoreText)
+        guard let descriptor = (CTFontManagerCreateFontDescriptorsFromData(face.bytes as CFData) as? [CTFontDescriptor])?.first,
+              let instance = face.instance else { return "no descriptor" }
+        let variation = Dictionary(uniqueKeysWithValues: instance.coordinates.map { c in
+            (NSNumber(value: c.tag.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }), NSNumber(value: CommonRunForm.coordinate(c.value)))
+        })
+        let font = CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(
+            descriptor, [kCTFontVariationAttribute: variation as NSDictionary] as CFDictionary), 1000, nil)
+        return "asked \(variation), CoreText applies \(CTFontCopyVariation(font) as NSDictionary? ?? [:]) as \(CTFontCopyPostScriptName(font))"
+        #else
+        return ""
+        #endif
+    }
+
     /// The backend opens every location, corners and fractions alike, and confirms its coordinates.
     @Test(arguments: ["ibm-plex-sans", "roboto-serif", "tilt-prism"])
     func theBackendOpensEveryLocation(id: String) throws {
@@ -117,7 +151,7 @@ struct VariableCoordinateTests {
             for place in face.variationAxes.map({ [value($0)] }) + [face.variationAxes.map(value)] {
                 let there = try face.at(place).selected.face
                 do { _ = try GlyphGeometryBackend.instanceAdvances(there, glyphs: [3]) }
-                catch { Issue.record("\(id) \(place): \(error)") }
+                catch { Issue.record("\(id) \(place): \(error); \(Self.applied(there))") }
             }
         }
     }

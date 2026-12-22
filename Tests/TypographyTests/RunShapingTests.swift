@@ -77,9 +77,48 @@ struct RunShapingTests {
         let split = [RawPositionedTextGlyph(id: 33, cluster: 0, x: 0, y: 0, advanceX: 218, advanceY: 50),
                      RawPositionedTextGlyph(id: 2304, cluster: 0, x: 218, y: 50, advanceX: 74, advanceY: -50),
                      RawPositionedTextGlyph(id: 36, cluster: 2, x: 292, y: 0, advanceX: 246, advanceY: 0)]
-        let whole = StaticTextShaper.attachingMarks(split) { sfnt.isMarkGlyph($0) }
+        let whole = CommonRunForm.attachingMarks(split) { sfnt.isMarkGlyph($0) }
         #expect(whole.map(\.advanceX) == [292, 0, 246] && whole.map(\.advanceY) == [0, 0, 0])
         #expect(whole.map(\.x) == [0, 218, 292] && whole.map(\.y) == [0, 50, 0])
+    }
+
+    @Test func accentsComposeAsFarAsTheFaceMaps() {
+        func composed(_ text: String, _ mapped: Set<Unicode.Scalar>) -> [String] {
+            CommonRunForm.composing(text.unicodeScalars.enumerated().map { ($0.element, $0.offset) }) { mapped.contains($0) }
+                .map { "\(String($0.scalar.value, radix: 16)):\($0.offset)" }
+        }
+        #expect(composed("o\u{308}\u{304}x", ["\u{F6}"]) == ["f6:0", "304:2", "78:3"])
+        #expect(composed("o\u{308}\u{304}", ["\u{F6}", "\u{22B}"]) == ["22b:0"])
+        #expect(composed("q\u{301}\u{306}", ["\u{F6}"]) == ["71:0", "301:1", "306:2"])
+        // A mark of the same class in between blocks composition; one of another class does not.
+        #expect(composed("o\u{304}\u{308}", ["\u{F6}"]) == ["6f:0", "304:1", "308:2"])
+        #expect(composed("q\u{323}\u{308}", ["\u{F6}"]) == ["71:0", "323:1", "308:2"])
+        #expect(composed("o\u{323}\u{308}", ["\u{F6}"]) == ["f6:0", "323:1"])
+    }
+
+    /// Marks that CoreText places by its own estimate return to the pen; `mkmk` still stacks.
+    @Test func estimatedMarksReturnToThePen() {
+        let run = [RawPositionedTextGlyph(id: 1, cluster: 0, x: 0, y: 0, advanceX: 555, advanceY: 0),
+                   RawPositionedTextGlyph(id: 9, cluster: 0, x: 242.5, y: 25.2, advanceX: 0, advanceY: 0),
+                   RawPositionedTextGlyph(id: 9, cluster: 0, x: 277.5, y: 273.7, advanceX: 0, advanceY: 0)]
+        let plain = CommonRunForm.withoutEstimatedMarks(run, isMark: { $0 == 9 }) { _ in nil }
+        #expect(plain.map(\.x) == [0, 555, 555] && plain.map(\.y) == [0, 0, 0])
+        let stacked = CommonRunForm.withoutEstimatedMarks(run, isMark: { $0 == 9 }) { _ in (-70, 350) }
+        #expect(stacked.map(\.x) == [0, 555, 485] && stacked.map(\.y) == [0, 0, 350])
+        // The first mark at the pen: `mkmk` alone, which stays as reported.
+        let attached = [run[0], run[1].moved(x: 555, y: 0), run[2]]
+        #expect(CommonRunForm.withoutEstimatedMarks(attached, isMark: { $0 == 9 }) { _ in nil }.map(\.x) == [0, 555, 277.5])
+    }
+
+    /// Arvo "AV" as CoreText and HarfBuzz divide a legacy kerning value of −102, and an odd one.
+    @Test func legacyKerningIsSharedByThePair() {
+        func shared(_ kern: Double) -> [RawPositionedTextGlyph] {
+            CommonRunForm.sharingLegacyKerning([.init(id: 1, cluster: 0, x: 0, y: 0, advanceX: 1542 + kern, advanceY: 0),
+                                                .init(id: 2, cluster: 1, x: 1542 + kern, y: 0, advanceX: 1485, advanceY: 0)],
+                                               unit: 1, isMark: { _ in false }) { $0 == 1 ? 1542 : 1485 }
+        }
+        #expect(shared(-102).map(\.advanceX) == [1491, 1434] && shared(-102).map(\.x) == [0, 1440])
+        #expect(shared(-5).map(\.advanceX) == [1539, 1483] && shared(0).map(\.advanceX) == [1542, 1485])
     }
 
     @Test func runFeaturesTakePrecedenceOverTheRequest() throws {

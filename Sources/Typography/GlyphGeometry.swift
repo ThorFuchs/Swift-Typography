@@ -186,7 +186,7 @@ public struct OutlineFace: Sendable {
                     let contour = try load(id)
                     total += contour.commands.count
                     guard total <= limit else { throw StaticOutlineError.limitExceeded }
-                    let path = GlyphGeometryBackend.canonical(contour)
+                    let path = GlyphGeometryBackend.canonical(contour, exact: exact && face.raw.sfnt.outlineFormat == "glyf")
                     let outline = GlyphOutline(glyphID: id, advance: try advances[id] ?? Double(face.raw.advance(for: id)),
                                                bounds: GlyphGeometryBackend.inkBounds(path),
                                                controlBounds: GlyphGeometryBackend.controlBounds(path), path: path)
@@ -368,10 +368,11 @@ enum GlyphGeometryBackend {
 
     /// One canonical contour form for every backend: a final straight segment that
     /// only returns to the contour's start is implied by `close` and dropped, as
-    /// FontTools pens report it. Everything else is kept as the backend reports it.
-    static func canonical(_ contour: GlyphContour) -> [GlyphPathElement] {
+    /// FontTools pens report it. Everything else is kept as the backend reports it;
+    /// `exact` contours come from the font tables and need no restored coordinates.
+    static func canonical(_ contour: GlyphContour, exact: Bool = false) -> [GlyphPathElement] {
         #if canImport(CoreText) && canImport(CoreGraphics)
-        let restore = true
+        let restore = !exact
         #else
         let restore = false
         #endif

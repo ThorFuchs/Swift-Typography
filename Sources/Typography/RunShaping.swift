@@ -54,7 +54,7 @@ extension OutlineFace {
     ///     `mark` and `mkmk` at 0 leave the marks where they stand without attachment.
     public func shape(_ text: String, script: TextScript, language: String?,
                       features: [FontFeatureSetting] = []) throws(RunShapingError) -> ShapedGlyphRun {
-        var options = RunShapingOptions(), seen = Set<String>()
+        var options = RunShapingOptions(commonForm: true), seen = Set<String>()
         for feature in features {
             guard let tag = try? OpenTypeRequestTag(feature.tag), (0...1).contains(feature.value),
                   seen.insert(feature.tag).inserted else { throw .invalidFeature(feature.tag) }
