@@ -148,7 +148,8 @@ extension StaticTextShaper {
                     y: Double(positions[i].y), advanceX: Double(advances[i].width), advanceY: Double(advances[i].height)))
             }
         }
-        return (result, face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
+        return (attachingMarks(result) { face.raw.sfnt.isMarkGlyph($0) },
+                face.instance != nil ? gridX : CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 }
 
@@ -157,18 +158,19 @@ private enum CoreTextTag {
 }
 
 private extension Double {
-    /// `fvar` coordinates are 16.16 numbers, so an arbitrary request comes back rounded to that grid.
+    /// `fvar` coordinates are 16.16 numbers and CoreText may report single precision, so an
+    /// arbitrary request comes back rounded; 2⁻¹⁴ covers both up to an axis value of 1000.
     func isEqual(to other: Double, within tolerance: Double) -> Bool { abs(self - other) <= tolerance }
 }
 
 /// The PostScript name CoreText reports for a verified face. A named instance may report its
 /// own name (fvar postScriptNameID). An instance without one (Inter, Oswald, Roboto Slab and
 /// others set 0xFFFF) gets a name CoreText derives itself, which no table states; there the
-/// name is not evidence, and identity rests on the checks that follow it in
-/// `verifiedCoreTextFont`: glyph count, unitsPerEm, every applied axis coordinate and the
+/// name is not evidence, nor is it for a location given by coordinates. Identity then rests
+/// on the checks that follow it in `verifiedCoreTextFont`: glyph count, unitsPerEm, every applied axis coordinate and the
 /// outline, cmap, hmtx and layout table bytes.
 func coreTextNameMatches(_ font: CTFont, _ face: VerifiedStaticFace) -> Bool {
-    if let instance = face.instance, instance.postScriptName == nil { return true }
+    if let instance = face.instance, instance.postScriptName == nil || instance.isExplicit { return true }
     let names = [face.identity.postScriptName, face.instance?.postScriptName].compactMap { $0 }
     return names.contains(CTFontCopyPostScriptName(font) as String)
 }
@@ -226,7 +228,7 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double, emptying: Se
     let applied = (CTFontCopyVariation(font) as NSDictionary?) as? [NSNumber: NSNumber] ?? [:]
     if let instance = face.instance, let axes = face.raw.variations?.axes {
         for (axis, coordinate) in zip(axes, instance.coordinates) {
-            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue).isEqual(to: coordinate.value, within: instance.isExplicit ? 0x1p-16 : 0)
+            guard (applied[NSNumber(value: CoreTextTag.tagNumber(axis.tag))]?.doubleValue ?? axis.defaultValue).isEqual(to: coordinate.value, within: instance.isExplicit ? 0x1p-14 : 0)
             else { throw StaticTextError.substitutedFace }
         }
     } else if !applied.isEmpty {

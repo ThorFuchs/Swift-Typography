@@ -70,6 +70,18 @@ struct RunShapingTests {
         }
     }
 
+    /// The CoreText form of "f" + acute, and what both backends report for it.
+    @Test func attachedMarksLeaveTheAdvanceToTheirBase() throws {
+        let sfnt = try face("source-sans-3").selected.face.raw.sfnt
+        #expect(sfnt.isMarkGlyph(2304) && sfnt.isMarkGlyph(2400) && !sfnt.isMarkGlyph(33) && !sfnt.isMarkGlyph(.max))
+        let split = [RawPositionedTextGlyph(id: 33, cluster: 0, x: 0, y: 0, advanceX: 218, advanceY: 50),
+                     RawPositionedTextGlyph(id: 2304, cluster: 0, x: 218, y: 50, advanceX: 74, advanceY: -50),
+                     RawPositionedTextGlyph(id: 36, cluster: 2, x: 292, y: 0, advanceX: 246, advanceY: 0)]
+        let whole = StaticTextShaper.attachingMarks(split) { sfnt.isMarkGlyph($0) }
+        #expect(whole.map(\.advanceX) == [292, 0, 246] && whole.map(\.advanceY) == [0, 0, 0])
+        #expect(whole.map(\.x) == [0, 218, 292] && whole.map(\.y) == [0, 50, 0])
+    }
+
     @Test func runFeaturesTakePrecedenceOverTheRequest() throws {
         let request = try FaceRequest(.familyID("source-sans-3"), size: 12, features: [.init("liga", 0), .init("zero", 1)])
         let requested = try FaceResolver.bundled().outlineFace(request)

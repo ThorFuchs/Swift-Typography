@@ -108,6 +108,20 @@ struct VariableCoordinateTests {
         #expect(refusal { () throws(FontVariationError) in try sans.at([]) } == .staticFace(faceID: "source-sans-3/regular"))
     }
 
+    /// The backend opens every location, corners and fractions alike, and confirms its coordinates.
+    @Test(arguments: ["ibm-plex-sans", "roboto-serif", "tilt-prism"])
+    func theBackendOpensEveryLocation(id: String) throws {
+        let face = try variable(id)
+        for step in [0.0, 0.137, 0.5, 0.731, 1.0] {
+            func value(_ a: FontVariationAxis) -> FontAxisValue { FontAxisValue(a.tag, a.minimum + step * (a.maximum - a.minimum)) }
+            for place in face.variationAxes.map({ [value($0)] }) + [face.variationAxes.map(value)] {
+                let there = try face.at(place).selected.face
+                do { _ = try GlyphGeometryBackend.instanceAdvances(there, glyphs: [3]) }
+                catch { Issue.record("\(id) \(place): \(error)") }
+            }
+        }
+    }
+
     /// Reading `glyf` and `gvar` agrees with the platform backend, which rounds to whole units.
     @Test(arguments: ["ibm-plex-sans", "roboto-serif", "tilt-prism", "inter", "alegreya"])
     func exactOutlinesAgreeWithTheBackend(id: String) throws {

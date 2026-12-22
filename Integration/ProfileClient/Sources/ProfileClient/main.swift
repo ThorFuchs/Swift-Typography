@@ -8,7 +8,7 @@ import Typography
 
 var failures = 0
 @MainActor func check(_ condition: Bool, _ what: String) {
-    if !condition { failures += 1; print("FAIL \(what)") }
+    if !condition { failures += 1; FileHandle.standardOutput.write(Data("FAIL \(what)\n".utf8)) }  // unbuffered, so a later trap keeps it
 }
 /// The error `body` throws, as text; nil when it succeeds.
 func refusal(_ body: () throws -> Void) -> String? {
@@ -144,8 +144,11 @@ for id in ["ibm-plex-sans", "roboto-serif", "tilt-prism"] {
         for place in places {
             let there = try face.at(place)
             for text in ["Kerning AV To fi", "Größe 12"] { shape(there, text, .latin, "en") }
-            located.append(["sha256": there.face.sha256, "index": Int(there.face.faceIndex), "variation": json(there.face.variation),
-                            "glyphs": try there.outlines(glyphs: letters.compactMap { there.glyphID(for: $0) }).map(json)])
+            do {
+                let outlines = try there.outlines(glyphs: letters.compactMap { there.glyphID(for: $0) })
+                located.append(["sha256": there.face.sha256, "index": Int(there.face.faceIndex),
+                                "variation": json(there.face.variation), "glyphs": outlines.map(json)])
+            } catch { check(false, "\(there.face.faceID) \(place): \(error)") }
         }
         for instance in face.namedInstances {
             let there = try face.at(namedInstance: instance.index)
