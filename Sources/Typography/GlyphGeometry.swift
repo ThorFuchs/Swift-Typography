@@ -124,7 +124,7 @@ public struct OutlineFace: Sendable {
         metrics = FontUnitMetrics(unitsPerEm: selected.identity.unitsPerEm, ascender: Double(raw.ascender),
                                   descender: Double(raw.descender), lineGap: Double(raw.lineGap),
                                   xHeight: selected.face.unvariedXHeight.flatMap { $0 > 0 ? Double($0) : nil },
-                                  capHeight: raw.capHeight.flatMap { $0 > 0 ? Double($0) : nil })
+                                  capHeight: selected.face.unvariedCapHeight.flatMap { $0 > 0 ? Double($0) : nil })
     }
 
     /// Nominal cmap lookup in this exact face; nil when the scalar is unmapped.
@@ -161,21 +161,33 @@ public struct OutlineFace: Sendable {
         if let first = ids.first, face.raw.sfnt.tables.contains(where: { excluded.contains($0.tag) }) {
             throw .unsupportedOutline(first)
         }
+        return try contours(glyphs: ids, limit: 100_000, exact: face.instance?.isExplicit ?? false)
+    }
+
+    /// Outlines of checked glyph IDs, whatever colour tables the face has besides.
+    /// `limit` bounds the path elements of all distinct glyphs together. `exact` reads
+    /// TrueType contours from the font tables (`TrueTypeOutlineReader`), unrounded and the
+    /// same on every platform, instead of asking the backend.
+    func contours(glyphs ids: [UInt16], limit: Int, exact: Bool) throws(GlyphGeometryError) -> [GlyphOutline] {
+        let face = selected.face
         let unitsPerEm = Double(face.identity.unitsPerEm)
         var current: UInt16 = ids.first ?? 0
         do {
             // hmtx holds the default instance; a named instance takes its advances from the backend.
-            let instanceAdvances = face.instance == nil ? [:] : try GlyphGeometryBackend.instanceAdvances(face, glyphs: ids)
-            return try GlyphGeometryBackend.withContourLoader(face, size: unitsPerEm) { load in
+            var instanceAdvances = face.instance == nil ? [:] : try GlyphGeometryBackend.instanceAdvances(face, glyphs: ids)
+            // Whole units, as in shaped runs; CoreText reports the unrounded variation.
+            if face.instance?.isExplicit == true { instanceAdvances = instanceAdvances.mapValues { $0.rounded() } }
+            let advances = instanceAdvances
+            return try GlyphGeometryBackend.withContourLoader(face, size: unitsPerEm, exact: exact) { load in
                 var cache: [UInt16: GlyphOutline] = [:], total = 0
                 return try ids.map { id in
                     current = id
                     if let hit = cache[id] { return hit }
                     let contour = try load(id)
                     total += contour.commands.count
-                    guard total <= 100_000 else { throw StaticOutlineError.limitExceeded }
-                    let path = GlyphGeometryBackend.canonical(contour)
-                    let outline = GlyphOutline(glyphID: id, advance: try instanceAdvances[id] ?? Double(face.raw.advance(for: id)),
+                    guard total <= limit else { throw StaticOutlineError.limitExceeded }
+                    let path = GlyphGeometryBackend.canonical(contour, exact: exact && face.raw.sfnt.outlineFormat == "glyf")
+                    let outline = GlyphOutline(glyphID: id, advance: try advances[id] ?? Double(face.raw.advance(for: id)),
                                                bounds: GlyphGeometryBackend.inkBounds(path),
                                                controlBounds: GlyphGeometryBackend.controlBounds(path), path: path)
                     cache[id] = outline
@@ -202,6 +214,12 @@ public struct OutlineFace: Sendable {
             default: throw .shaping(.backendFailure)
             }
         } catch { throw .shaping(.backendFailure) }
+        return try fontUnitRun(run, script: script)
+    }
+
+    /// A backend run in font units, with UTF-8 clusters and offsets relative to the pen.
+    func fontUnitRun(_ run: StaticShapedRun, script: TextScript) throws(GlyphGeometryError) -> ShapedGlyphRun {
+        let text = run.text
         let toUnits = Double(run.face.unitsPerEm) / run.sizePoints
         var utf8At: [Int: Int] = [:], u16 = 0, u8 = 0
         for scalar in text.unicodeScalars {
@@ -278,10 +296,43 @@ extension SelectedStaticFace {
         case .familyID(let id): .familyID(id)
         }
     }
-    func with(_ parameters: TextRunParameters) -> SelectedStaticFace {
+    func with(_ parameters: TextRunParameters, face: VerifiedStaticFace? = nil) -> SelectedStaticFace {
         SelectedStaticFace(query: query, familyID: familyID, canonicalSelector: canonicalSelector,
                            familyVersion: familyVersion, faceID: faceID, resourcePath: resourcePath,
-                           face: face, parameters: parameters)
+                           face: face ?? self.face, parameters: parameters)
+    }
+}
+
+extension GlyphContour {
+    /// TrueType points as segments, started and closed as FreeType's `FT_Outline_Decompose`
+    /// does: at the first point, else at an on-curve last point, else at their midpoint.
+    init(tracing contours: [TrueTypeOutlineReader.Contour], scale: Double) throws {
+        var commands: [GlyphContourCommand] = []
+        for contour in contours {
+            guard let first = contour.first, let last = contour.last else { continue }
+            func at(_ p: TrueTypeOutlineReader.Point) -> OutlinePoint { .init(x: p.x * scale, y: p.y * scale) }
+            func middle(_ a: TrueTypeOutlineReader.Point, _ b: TrueTypeOutlineReader.Point) -> OutlinePoint {
+                .init(x: (a.x + b.x) / 2 * scale, y: (a.y + b.y) / 2 * scale)
+            }
+            var points = contour[...]
+            let start: OutlinePoint
+            if first.onCurve { start = at(first); points = points.dropFirst() }
+            else if last.onCurve { start = at(last); points = points.dropLast() }
+            else { start = middle(first, last) }
+            commands.append(.move(start))
+            var control: TrueTypeOutlineReader.Point?
+            for p in points {
+                switch (control, p.onCurve) {
+                case (nil, true): commands.append(.line(at(p)))
+                case (nil, false): control = p
+                case (let c?, true): commands.append(.quad(control: at(c), end: at(p))); control = nil
+                case (let c?, false): commands.append(.quad(control: at(c), end: middle(c, p))); control = p
+                }
+            }
+            commands.append(control.map { .quad(control: at($0), end: start) } ?? .line(start))
+            commands.append(.close)
+        }
+        try self.init(commands)
     }
 }
 
@@ -296,12 +347,20 @@ enum GlyphGeometryBackend {
         #endif
     }
 
-    static func withContourLoader<T>(_ face: VerifiedStaticFace, size: Double,
+    static func withContourLoader<T>(_ face: VerifiedStaticFace, size: Double, exact: Bool = false,
                                      _ body: ((UInt16) throws -> GlyphContour) throws -> T) throws -> T {
+        if exact, face.raw.sfnt.outlineFormat == "glyf" {
+            let location = try face.instance.map {
+                try OpenTypeNormalizedLocation($0.coordinates.map(\.value), axes: face.raw.variations?.axes ?? [], sfnt: face.raw.sfnt)
+            }
+            let reader = try TrueTypeOutlineReader(face.raw.sfnt, location: location)
+            let scale = size / Double(face.identity.unitsPerEm)
+            return try body { try GlyphContour(tracing: reader.contours(of: $0), scale: scale) }
+        }
         #if canImport(CoreText) && canImport(CoreGraphics)
-        try StaticGlyphOutliner.withCoreTextContourLoader(face, size: size, body)
+        return try StaticGlyphOutliner.withCoreTextContourLoader(face, size: size, body)
         #elseif os(Linux)
-        try StaticGlyphOutliner.withFreeTypeContourLoader(face, size: size, body)
+        return try StaticGlyphOutliner.withFreeTypeContourLoader(face, size: size, body)
         #else
         throw StaticTextError.backendUnavailable
         #endif
@@ -309,10 +368,11 @@ enum GlyphGeometryBackend {
 
     /// One canonical contour form for every backend: a final straight segment that
     /// only returns to the contour's start is implied by `close` and dropped, as
-    /// FontTools pens report it. Everything else is kept as the backend reports it.
-    static func canonical(_ contour: GlyphContour) -> [GlyphPathElement] {
+    /// FontTools pens report it. Everything else is kept as the backend reports it;
+    /// `exact` contours come from the font tables and need no restored coordinates.
+    static func canonical(_ contour: GlyphContour, exact: Bool = false) -> [GlyphPathElement] {
         #if canImport(CoreText) && canImport(CoreGraphics)
-        let restore = true
+        let restore = !exact
         #else
         let restore = false
         #endif

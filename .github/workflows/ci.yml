@@ -36,6 +36,23 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
           "$RUNNER_TEMP/venv/bin/python" -I Tools/compare_fonttools_geometry.py "$RUNNER_TEMP/geometry" .build/checkouts/Swift-Fonts/Sources/Fonts/Resources/Fonts
+      - name: Profile client and FontTools/HarfBuzz reference (CoreText)
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          swift run --package-path Integration/ProfileClient ProfileClient "$RUNNER_TEMP/profile-coretext.json" || status=$?
+          python3 -m venv "$RUNNER_TEMP/profile-venv"
+          "$RUNNER_TEMP/profile-venv/bin/pip" install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
+          "$RUNNER_TEMP/profile-venv/bin/python" -I Integration/ProfileClient/Tools/compare_reference.py "$RUNNER_TEMP/profile-coretext.json" Integration/ProfileClient/.build/checkouts/Swift-Fonts/Sources
+          exit $status
+      - name: Keep the CoreText answers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: profile-coretext
+          path: ${{ runner.temp }}/profile-coretext.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and test the standalone gallery scaffold
         run: |
           swift build --package-path Examples/SwiftTypographyGallery --product swift-typography-gallery
@@ -82,6 +99,10 @@ jobs:
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
           /tmp/venv/bin/python -I Tools/compare_fonttools_geometry.py /tmp/geometry .build/checkouts/Swift-Fonts/Sources/Fonts/Resources/Fonts
+      - name: Profile client and FontTools/HarfBuzz reference (HarfBuzz/FreeType)
+        run: |
+          swift run --package-path Integration/ProfileClient ProfileClient /tmp/profile-harfbuzz.json
+          /tmp/venv/bin/python -I Integration/ProfileClient/Tools/compare_reference.py /tmp/profile-harfbuzz.json Integration/ProfileClient/.build/checkouts/Swift-Fonts/Sources
       - name: Test portable gallery selection
         run: swift test --package-path Examples/SwiftTypographyGallery
       - name: Wave 2 integration client (one revision per package; crypto floor)

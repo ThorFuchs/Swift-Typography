@@ -34,6 +34,8 @@ struct VariationInstance: Hashable, Sendable {
     /// The instance's own PostScript name, when the face records one.
     let postScriptName: String?
     let weight: Int
+    /// Chosen by explicit coordinates (`OutlineFace.at`), not by a style request.
+    var isExplicit = false
 
     func value(_ tag: String) -> Double? { coordinates.first { $0.tag == tag }?.value }
     /// True when every coordinate equals its axis default.
@@ -55,6 +57,20 @@ struct VerifiedStaticFace: Sendable {
         guard let instance, let variations = raw.variations, !instance.isDefault(of: variations.axes),
               variations.variedMetricTags.contains("xhgt") else { return raw.xHeight }
         return nil
+    }
+
+    /// OS/2 cap height, withheld in the same way at explicit coordinates.
+    var unvariedCapHeight: Int? {
+        guard let instance, instance.isExplicit, let variations = raw.variations, !instance.isDefault(of: variations.axes),
+              variations.variedMetricTags.contains("cpht") else { return raw.capHeight }
+        return nil
+    }
+
+    /// This variable face at `instance`, whose coordinates cover every axis in `fvar` order.
+    func applying(_ instance: VariationInstance) -> VerifiedStaticFace {
+        var copy = self
+        copy.instance = instance
+        return copy
     }
 
     /// Weight of what is drawn: the instance's `wght`, otherwise the face's OS/2 weight.
@@ -152,7 +168,7 @@ enum StaticTextScript: Equatable, Sendable {
     func accepts(_ s: UInt32) -> Bool {
         let common = (0x20...0x40).contains(s) || (0x5B...0x60).contains(s) ||
             (0x7B...0x7E).contains(s) || (0xA0...0xBF).contains(s) ||
-            (0x0300...0x036F).contains(s) || (0x2010...0x2027).contains(s)
+            (0x0300...0x036F).contains(s) || (0x2010...0x2027).contains(s) || Self.isCommonSymbol(s)
         switch self {
         case .latin: return common || Self.isLatinLetter(s)
         case .greek: return common || (0x0370...0x03FF).contains(s) || (0x1F00...0x1FFF).contains(s)
@@ -160,6 +176,17 @@ enum StaticTextScript: Equatable, Sendable {
         case .emoji: return Self.isEmojiScalar(s)
         case .automatic: return s >= 0x20 && !(0x7F...0x9F).contains(s)
         }
+    }
+
+    /// Symbols that running Latin or Greek text uses and that belong to no script (Unicode
+    /// `Script=Common`): general punctuation, superscript and subscript figures, currency
+    /// signs, №, ℗ and ™, fractions, arrows, mathematical operators and geometric shapes. A face
+    /// still has to map each one. Letterlike signs that decompose to a Latin or Greek
+    /// letter (Å, K, Ω) are not among them.
+    static func isCommonSymbol(_ s: UInt32) -> Bool {
+        (0x2030...0x205E).contains(s) || s == 0x2070 || (0x2074...0x207E).contains(s) || (0x2080...0x208E).contains(s) ||
+            (0x20A0...0x20C0).contains(s) || (0x2116...0x2117).contains(s) || s == 0x2122 ||
+            (0x2150...0x215F).contains(s) || (0x2190...0x22FF).contains(s) || (0x25A0...0x25FF).contains(s)
     }
 
     static func isLatinLetter(_ s: UInt32) -> Bool {
@@ -254,10 +281,23 @@ enum StaticFeaturePolicy {
         return s
     }()
 
+    /// Mark attachment, which a run (not a face request) may switch off: HarfBuzz honours
+    /// the setting; for CoreText the features are emptied in a copy of the verified GPOS.
+    static let markPositioning: Set<String> = ["mark", "mkmk"]
+
     /// Requested tags this face cannot honour, in request order.
-    static func unsupported(_ features: [RequestedFeature], faceTags: Set<String>) -> [String] {
-        features.filter { !qualified.contains($0.tag.rawValue) || !faceTags.contains($0.tag.rawValue) || $0.value > 1 }
-            .map(\.tag.rawValue)
+    static func unsupported(_ features: [RequestedFeature], face raw: StaticTextFontData, inRun: Bool = false) -> [String] {
+        let available = requestable(raw, inRun: inRun)
+        return features.filter { !available.contains($0.tag.rawValue) || $0.value > 1 }.map(\.tag.rawValue)
+    }
+
+    /// Tags that may be set for this face: listed by it and qualified on both backends.
+    /// `kern` also counts for a face whose only kerning is a legacy `kern` table.
+    static func requestable(_ raw: StaticTextFontData, inRun: Bool) -> Set<String> {
+        var tags = raw.layoutFeatureTags.intersection(qualified)
+        if raw.hasKernTable { tags.insert("kern") }
+        if inRun { tags.formUnion(raw.positioning.features.intersection(markPositioning)) }
+        return tags
     }
 }
 
@@ -288,14 +328,27 @@ struct StaticShapedRun: Sendable {
     let xHeight: Double?
 }
 
+/// What one run asks for beyond its face, text and script.
+struct RunShapingOptions: Sendable {
+    /// Nil keeps the script's own language.
+    var language: ShapingLanguage?
+    var features: [RequestedFeature] = []
+    /// Report glyphs as HarfBuzz does on every backend (`CommonRunForm`). Off for
+    /// `shape(_:script:)`, whose CoreText results stay as they were.
+    var commonForm = false
+}
+
 enum StaticTextShaper {
     static func shape(_ text: String, face: VerifiedStaticFace, parameters: TextRunParameters,
-                      script: StaticTextScript) throws -> StaticShapedRun {
+                      script: StaticTextScript, run options: RunShapingOptions = .init()) throws -> StaticShapedRun {
+        // Settings of the run take the place of the face request's own for the same tag.
+        let features = parameters.features.filter { own in !options.features.contains { $0.tag == own.tag } } + options.features
         guard parameters.sizePoints <= 4096, parameters.weight == face.effectiveWeight,
               parameters.slope == face.identity.slope,
               parameters.axes.allSatisfy({ face.instance?.value($0.tag.rawValue) == $0.value }),
               face.instance != nil || face.raw.variations == nil,
-              StaticFeaturePolicy.unsupported(parameters.features, faceTags: face.raw.layoutFeatureTags).isEmpty,
+              StaticFeaturePolicy.unsupported(parameters.features, face: face.raw).isEmpty,
+              StaticFeaturePolicy.unsupported(options.features, face: face.raw, inRun: true).isEmpty,
               parameters.letterSpacingPoints == 0,
               text.utf16.count <= 1024 else { throw StaticTextError.unsupportedParameters }
         // Strict nominal mapping gate. R0 refuses missing scalars instead of choosing a
@@ -321,10 +374,10 @@ enum StaticTextShaper {
         }
         #if canImport(CoreText) && canImport(CoreGraphics)
         let (glyphs, width) = try shapeCoreText(text, face: face, size: parameters.sizePoints, script: script,
-                                                  features: parameters.features)
+                                                  language: options.language, features: features, commonForm: options.commonForm)
         #elseif os(Linux)
         let (glyphs, width) = try shapeHarfBuzz(text, face: face, size: parameters.sizePoints, script: script,
-                                                  features: parameters.features)
+                                                  language: options.language, features: features)
         #else
         throw StaticTextError.backendUnavailable
         #endif

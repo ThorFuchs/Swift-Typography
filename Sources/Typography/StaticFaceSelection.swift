@@ -132,8 +132,8 @@ struct SelectedStaticFace: Sendable {
 
     var identity: StaticFaceIdentity { face.identity }
 
-    func shape(_ text: String, script: StaticTextScript) throws -> StaticShapedRun {
-        try StaticTextShaper.shape(text, face: face, parameters: parameters, script: script)
+    func shape(_ text: String, script: StaticTextScript, run options: RunShapingOptions = .init()) throws -> StaticShapedRun {
+        try StaticTextShaper.shape(text, face: face, parameters: parameters, script: script, run: options)
     }
 }
 
@@ -251,7 +251,7 @@ enum StaticFaceSelector {
                                  _ request: StaticFaceRequest) throws(FaceSelectionFailure) -> SelectedStaticFace {
         // CT-T01H: features are checked against the verified face's own GSUB/GPOS lists.
         let p = request.parameters
-        let unsupported = StaticFeaturePolicy.unsupported(p.features, faceTags: face.raw.layoutFeatureTags)
+        let unsupported = StaticFeaturePolicy.unsupported(p.features, face: face.raw)
         guard unsupported.isEmpty else { throw .unsupportedFeatures(faceID: descriptor.faceID, tags: unsupported) }
         return SelectedStaticFace(query: request.query, familyID: family.familyID,
                                   canonicalSelector: family.canonicalSelector, familyVersion: family.version,

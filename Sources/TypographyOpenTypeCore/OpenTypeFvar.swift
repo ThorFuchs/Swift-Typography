@@ -7,6 +7,10 @@
 package struct OpenTypeVariationAxis: Hashable, Sendable {
     package let tag: String
     package let minimum, defaultValue, maximum: Double
+    /// The axis name from the `name` table, when readable.
+    package let name: String?
+    /// The face asks user interfaces not to show this axis (`HIDDEN_AXIS`).
+    package let isHidden: Bool
 }
 
 /// One `fvar` named instance: a coordinate for every axis, in axis order.
@@ -45,7 +49,8 @@ package struct OpenTypeVariations: Hashable, Sendable {
             try otRequire(raw.allSatisfy { (0x20...0x7E).contains($0) }, "fvar axis tag")
             let tag = String(decoding: raw, as: UTF8.self)
             let axis = OpenTypeVariationAxis(tag: tag, minimum: try fixed(p + 4), defaultValue: try fixed(p + 8),
-                                             maximum: try fixed(p + 12))
+                                             maximum: try fixed(p + 12), name: names.best([try r.u16(p + 18)]),
+                                             isHidden: try r.u16(p + 16) & 0x0001 != 0)
             try otRequire(axis.minimum <= axis.defaultValue && axis.defaultValue <= axis.maximum, "fvar axis range")
             try otRequire(tags.insert(tag).inserted, "duplicate fvar axis")
             axes.append(axis)
