@@ -10,7 +10,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         .package(name: "Swift-Typography", path: "../.."),
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", .upToNextMinor(from: "0.3.0")),
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", from: "0.3.0"),
     ],
     targets: [
         .executableTarget(name: "ProfileClient", dependencies: [
