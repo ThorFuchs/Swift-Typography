@@ -43,6 +43,20 @@ For each one the client follows the request to the glyphs: `FaceResolver.resolve
 - **Glyph IDs are not an identity.** The three Source Sans 3 faces share all of them. Nor is a width: every 14-letter run in Cascadia Mono has the same.
 - **Language and script.** `en`, no language, and `TextScript.automatic` give the same run for this text. That holds for this text and these faces, not in general (`locl`, CT-T01L).
 
+### Results per platform
+
+[CI run 51220718342](https://github.com/ThorFuchs/Swift-Typography/actions/runs/51220718342), 2026-12-23, published 0.3.2 (`6cbd07b1`) and 0.3.1 (`d08145f1`):
+
+| | macOS 27.0.1, arm64 | Linux, x86_64 |
+|---|---|---|
+| Backend | CoreText | HarfBuzz 6.0.0, FreeType (libtool 24.3.18) |
+| Runs with equal glyphs, clusters, advances and offsets | 34 of 34 | 34 of 34 |
+| Largest deviation of ink bounds | 0 units | 0 units |
+| Largest deviation of a measured width | 1.4e-14 pt | 1.4e-14 pt |
+| Typed refusals | 24 of 24 | 24 of 24 |
+
+The two reports hold 3702 values each. They differ in one, the name of the backend.
+
 ### Tolerances
 
 | Value | Tolerance | Reason |
@@ -57,7 +71,7 @@ There is no tolerance between platforms: both are held to the same file. The ref
 
 IBM Plex Sans at 400, 700 and 450/87.5 is one file with one PostScript name. Only `ResolvedFace.variation` tells the three apart; it lists every axis in `fvar` order. `instancePostScriptName` is nil away from a named instance.
 
-**Two ways to an instance, two outlines.** `FaceRequest(weight: 600)` and `at([wght 600])` report the same identity and shape the same run. Their outlines can differ, because a face chosen by weight takes them from the platform's font library, and `at` from the font tables. FreeType rounds varied points to whole units, which moves the bounds by up to 0.5 units for the glyphs of this run (200, 300, 500 and 600). The client prints the difference for each named instance. A renderer that caches outlines should therefore always go on from a resolved variable face with `face.at(face.face.variation)`. That also gives the same outlines on both platforms.
+**Two ways to an instance, two outlines.** `FaceRequest(weight: 600)` and `at([wght 600])` report the same identity and shape the same run. Their outlines can differ, because a face chosen by weight takes them from the platform's font library, and `at` from the font tables. FreeType rounds varied points to whole units, which moves the bounds by up to 0.5 units for the glyphs of this run (200, 300, 500 and 600); CoreText differs by up to 0.01. The client prints the difference for each named instance. A renderer that caches outlines should therefore always go on from a resolved variable face with `face.at(face.face.variation)`. That also gives the same outlines on both platforms.
 
 ## What a cache key needs
 
