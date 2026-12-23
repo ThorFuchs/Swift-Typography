@@ -25,6 +25,8 @@ Public glyph geometry (candidate, [CT-T01I](Docs/CT-T01I-Public-Glyph-Geometry.m
 
 Specimens (candidate, [CT-T01L](Docs/CT-T01L-Specimen-API.md)): on the exact face, `shape(_:script:language:features:)` sets language and OpenType features per run, `layoutFeatures` lists what the face offers, `variationAxes`, `namedInstances` and `at(_:)` open a variable face at any allowed coordinates, and `colorGlyph` returns COLR v0 layers. `Integration/ProfileClient` compares all of it with FontTools and HarfBuzz.
 
+Text runs and cache keys ([CT-T01M](Docs/CT-T01M-Text-Run-Identity.md)): reference glyphs, positions and bounds of one run in seven faces, equal on both platforms, and which values identify a face and a run. `Integration/TextRunClient` checks the published tags.
+
 Caller-supplied faces (candidate, [CT-T01K](Docs/CT-T01K-Supplied-Faces.md)): `OutlineFace(bytes:identity:)` opens font bytes a consumer already holds, verified by SHA-256, face index and optionally the PostScript name, with the same geometry and shaping as a catalogue face. Missing, altered, swapped or malformed bytes fail with a typed `SuppliedFaceError`; nothing is substituted. `Integration/MathClient` qualifies it against Swift Math Engine 1.0.1.
 
 Scaffold: `FontReference` names a face of a vendored family and resolves it
