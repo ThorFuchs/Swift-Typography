@@ -124,7 +124,8 @@ struct VerifiedStaticFace: Sendable {
         let raw = try StaticTextFontData(bytes: Array(bytes), faceIndex: Int(expected.faceIndex))
         let slope: RequestedFontSlope = raw.italic ? .italic : raw.oblique ? .oblique : .upright
         guard raw.sfnt.unitsPerEm == expected.unitsPerEm, raw.sfnt.glyphCount == expected.glyphCount,
-              raw.weight == expected.weight, slope == expected.slope else { throw StaticTextError.invalidIdentity }
+              raw.weight == expected.weight, slope == expected.slope,
+              raw.postScriptName == expected.postScriptName else { throw StaticTextError.invalidIdentity }
         self.bytes = bytes; self.identity = expected; self.raw = raw
     }
 }

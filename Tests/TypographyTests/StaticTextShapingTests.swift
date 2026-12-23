@@ -120,10 +120,7 @@ private let fixtures: [PinnedStaticFixture] = [
     let id = f.identity
     let falsePS = StaticFaceIdentity(sha256: id.sha256, faceIndex: 0, postScriptName: "Wrong-PostScript-Name",
         unitsPerEm: id.unitsPerEm, glyphCount: id.glyphCount, weight: id.weight, slope: id.slope)
-    let bad = try VerifiedStaticFace(bytes: f.bytes(), expected: falsePS)
-    #expect(throws: StaticTextError.invalidIdentity) {
-        try StaticTextShaper.shape("A", face: bad, parameters: f.parameters(), script: .latin)
-    }
+    #expect(throws: StaticTextError.invalidIdentity) { try VerifiedStaticFace(bytes: f.bytes(), expected: falsePS) }
     let face = try f.face()
     let empty = try StaticTextShaper.shape("", face: face, parameters: f.parameters(), script: .latin)
     #expect(empty.width == 0 && empty.glyphs.isEmpty)

@@ -53,6 +53,20 @@ jobs:
           path: ${{ runner.temp }}/profile-coretext.json
           if-no-files-found: ignore
           retention-days: 7
+      - name: Text run client (published tags) against HarfBuzz and FontTools (CoreText)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/run-venv"
+          "$RUNNER_TEMP/run-venv/bin/pip" install --quiet fonttools==4.69.1 uharfbuzz==0.57.0
+          PYTHON="$RUNNER_TEMP/run-venv/bin/python" Integration/TextRunClient/verify.sh
+      - name: Keep the text run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: text-run-coretext
+          path: Integration/TextRunClient/results
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Build and test the standalone gallery scaffold
         run: |
           swift build --package-path Examples/SwiftTypographyGallery --product swift-typography-gallery
@@ -103,6 +117,18 @@ jobs:
         run: |
           swift run --package-path Integration/ProfileClient ProfileClient /tmp/profile-harfbuzz.json
           /tmp/venv/bin/python -I Integration/ProfileClient/Tools/compare_reference.py /tmp/profile-harfbuzz.json Integration/ProfileClient/.build/checkouts/Swift-Fonts/Sources
+      - name: Text run client (published tags) against HarfBuzz and FontTools (HarfBuzz/FreeType)
+        if: ${{ !cancelled() }}
+        run: |
+          PYTHON=/tmp/venv/bin/python Integration/TextRunClient/verify.sh
+      - name: Keep the text run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: text-run-harfbuzz
+          path: Integration/TextRunClient/results
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Test portable gallery selection
         run: swift test --package-path Examples/SwiftTypographyGallery
       - name: Wave 2 integration client (one revision per package; crypto floor)
