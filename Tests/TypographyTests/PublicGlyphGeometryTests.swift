@@ -90,8 +90,8 @@ private func geometryFailure(_ body: @autoclosure () throws(GlyphGeometryError) 
         #expect(face.face.familyID == id)
         #expect(try !face.outline(for: scalar).path.isEmpty)
     }
-    guard case .runtime(let emoji, _) = catalog.lookup(.familyID("twemoji")) else { Issue.record("emoji"); return }
-    let face = try resolver.outlineFace(.familyID("twemoji"), sha256: emoji.faces[0].sha256)
+    guard case .runtime(let emoji, _) = catalog.lookup(.familyID("noto-color-emoji")) else { Issue.record("emoji"); return }
+    let face = try resolver.outlineFace(.familyID("noto-color-emoji"), sha256: emoji.faces[0].sha256)
     let id = try #require(face.glyphID(for: "😀"))
     #expect(throws: GlyphGeometryError.unsupportedOutline(id)) { try face.outline(for: "😀") }
 }

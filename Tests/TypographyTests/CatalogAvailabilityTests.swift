@@ -59,6 +59,9 @@ struct QualifiedProjection: Sendable {
         "96afd051a9f8e8ee36d6f9c3e03b53c51a4b343be73d4150f17d2286de3c39be": .init(
             fontsCommit: "417bc6f03e1ef8bca4e742dbf584a0148a35e2fe", catalogCommit: "2631dc216c8e21182fac8f427bc725b940acaa2a",
             runtime: 146, sourceOnly: 3, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts#33: sans.rounded Quicksand → Comfortaa (Q01)
+        "9520ae0a921d1f8b4960e835e4ddc8ff02df7b314a9fbe8b472417c5ac076a4b": .init(
+            fontsCommit: "f6c49b36df0766a7ce422ee5f53457a2b93e7f0c", catalogCommit: "268bd86c85468aa5d486d532ecd69ec2abe38797",
+            runtime: 145, sourceOnly: 3, catalogOnly: 0, fraktur: .runtime),       // Swift-Fonts 0.4.0: Noto Color Emoji for Twemoji, no OpenMoji (Q25)
     ]
 
     static var bundledProjectionURL: URL { FontLibrary.directory.appendingPathComponent("catalog-projection.json") }

@@ -58,13 +58,14 @@ func cjkRunsShapeExactlyInTheStatedLanguage(face: String, script: TextScript, te
 }
 
 private let emojiCases: [(String, String, [UInt16], [Int], Double, Double)] = [
-    ("emoji.classic", "\u{1F600}", [884], [0], 512, 512),
-    ("emoji.classic", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", [6223], [0], 512, 512),
-    ("emoji.classic", "\u{1F1E9}\u{1F1EA}", [1956], [0], 512, 512),
-    ("emoji.classic", "\u{1F44D}\u{1F3FD}", [5278], [0], 512, 512),
-    ("emoji.classic", "1\u{FE0F}\u{20E3}", [14544], [0], 512, 512),
-    ("emoji.classic", "\u{2764}\u{FE0F}", [167], [0], 512, 512),
-    ("emoji.classic", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", [4759], [0], 512, 512),
+    ("emoji.classic", "\u{1F600}", [2268], [0], 1275, 1024),
+    ("emoji.classic", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", [341], [0], 1275, 1024),
+    ("emoji.classic", "\u{1F1E9}\u{1F1EA}", [2556], [0], 1275, 1024),
+    ("emoji.classic", "\u{1F44D}\u{1F3FD}", [2802], [0], 1275, 1024),
+    ("emoji.classic", "1\u{FE0F}\u{20E3}", [2564], [0], 1275, 1024),
+    ("emoji.classic", "\u{2764}\u{FE0F}", [2656], [0], 1275, 1024),
+    ("emoji.classic", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", [2739], [0], 1275, 1024),
+    ("emoji.classic", "\u{1F600} \u{1F44D}\u{1F3FD}", [2268, 1, 2802], [0, 2, 3], 3825, 1024),
     ("emoji.3d", "\u{1F600}", [884], [0], 2550, 2048),
     ("emoji.3d", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", [2032], [0], 2550, 2048),
     ("emoji.3d", "\u{1F1E9}\u{1F1EA}", [1606], [0], 2550, 2048),
@@ -80,14 +81,6 @@ private let emojiCases: [(String, String, [UInt16], [Int], Double, Double)] = [
     ("emoji.flat", "\u{2764}\u{FE0F}", [2805], [0], 1275, 1024),
     ("emoji.flat", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", [138], [0], 1275, 1024),
     ("emoji.flat", "\u{1F600} \u{1F44D}\u{1F3FD}", [1851, 1, 2348], [0, 2, 3], 3825, 1024),
-    ("emoji.editorial", "\u{1F600}", [2222], [0], 1320, 1024),
-    ("emoji.editorial", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", [1268], [0], 1320, 1024),
-    ("emoji.editorial", "\u{1F1E9}\u{1F1EA}", [140], [0], 1320, 1024),
-    ("emoji.editorial", "\u{1F44D}\u{1F3FD}", [941], [0], 1320, 1024),
-    ("emoji.editorial", "1\u{FE0F}\u{20E3}", [43], [0], 1320, 1024),
-    ("emoji.editorial", "\u{2764}\u{FE0F}", [4120], [0], 1320, 1024),
-    ("emoji.editorial", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", [739], [0], 1320, 1024),
-    ("emoji.editorial", "\u{1F600} \u{1F44D}\u{1F3FD}", [2222, 1, 941], [0, 2, 3], 3915, 1024),
     ("emoji.playful", "\u{1F600}", [2028], [0], 1275, 1024),
     ("emoji.playful", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", [985], [0], 1275, 1024),
     ("emoji.playful", "\u{1F1E9}\u{1F1EA}", [4101], [0], 1275, 1024),
@@ -109,14 +102,10 @@ func emojiSequencesShapeAsOneCluster(selector: String, text: String, ids: [UInt1
 }
 
 /// A face without the sequence's parts refuses it; nothing falls back to another face.
-@Test(arguments: [
-    ("emoji.classic", "\u{1F600} \u{1F44D}\u{1F3FD}", 0x20),
-    ("emoji.flat", "\u{1F1E9}\u{1F1EA}", 0x1F1E9),
-])
-func emojiWithoutAGlyphIsATypedFailure(selector: String, text: String, scalar: UInt32) throws {
-    let request = try FaceRequest(.selector(selector), size: size, resourceKind: .emoji)
-    #expect(throws: TextMeasurementError.missingGlyph(scalar)) {
-        try FaceResolver.bundled().measure(text, script: .emoji, with: request)
+@Test func emojiWithoutAGlyphIsATypedFailure() throws {
+    let request = try FaceRequest(.selector("emoji.flat"), size: size, resourceKind: .emoji)
+    #expect(throws: TextMeasurementError.missingGlyph(0x1F1E9)) {
+        try FaceResolver.bundled().measure("\u{1F1E9}\u{1F1EA}", script: .emoji, with: request)
     }
 }
 
@@ -138,7 +127,7 @@ func emojiWithoutAGlyphIsATypedFailure(selector: String, text: String, scalar: U
     encoder.outputFormatting = .sortedKeys
     func r(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     let probes = ["\u{2764}", "1\u{20E3}", "1\u{FE0F}", "\u{1F3F3}\u{200D}\u{1F308}", "\u{1F468}\u{200D}\u{1F469}"]
-    let selectors = ["emoji.classic", "emoji.3d", "emoji.flat", "emoji.editorial", "emoji.playful"]
+    let selectors = ["emoji.classic", "emoji.3d", "emoji.flat", "emoji.playful"]
     let requests: [(FaceRequest, String, String, TextScript)] = try cjkCases.map {
         (try FaceRequest(.selector("language.cjk"), size: size, face: $0.0), $0.0, $0.2, $0.1)
     } + emojiCases.map { (try FaceRequest(.selector($0.0), size: size, resourceKind: .emoji), $0.0, $0.1, .emoji) }
