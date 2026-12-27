@@ -6,7 +6,7 @@ import PackageDescription
 // reading OpenType tables, shaping, measuring and rendering text. It loads
 // the vendored font files from Swift-Fonts and holds no fonts itself.
 //
-//   Swift-Fonts → Swift-Typography → Swift-DesignTokens → Swift-DiagramKit → engines → Swift-Diagrams
+//   Swift-Fonts → Swift-Typography → Swift-Styles → engines → Swift-Diagrams
 // Native Linux shims are isolated from the portable core and Apple builds.
 var typographyDependencies: [Target.Dependency] = [
     "TypographyOpenTypeCore", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts")

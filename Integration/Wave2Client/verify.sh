@@ -31,10 +31,10 @@ out, scratch = sys.argv[1], sys.argv[2]
 pins = json.load(open(f"{out}/Package.resolved"))["pins"]
 rows = sorted((p["identity"], p["state"].get("version") or "-", p["state"]["revision"]) for p in pins)
 expected = {
-    "swift-fonts": "8411d3c42b4a4a24a0cdb879efcce0281dc8e20c",
-    "swift-typography": "d163a6e1fe806a431aaa76297139e87ee5729997",
-    "swift-designtokens": "4954e2b57a21360fd45c06bb8536d7062b1539aa",
-    "swift-typography-graphics": "9e182a50348f233681c84e623150de8c5fbaa98d",
+    "swift-fonts": "19dc14b93419043665e6b292ee67cfdf7ccf128b",
+    "swift-typography": "e7dcc898033df28ce5bb4e1d84f94a5369c78d59",
+    "swift-styles": "1b30e30da8680d3e9ccb47ff17c9a89be18059c5",
+    "swift-typography-graphics": "45e0b6bb07ad230ca8360bdf53fb41b4b358491a",
 }
 problems = []
 by_id = {r[0]: r for r in rows}
@@ -56,6 +56,8 @@ for pkg in os.listdir(f"{scratch}/checkouts"):
     print(f"{pkg}: tools {tools.group(1) if tools else '?'}; platforms {plat.group(1).strip() if plat else '-'}",
           file=open(f"{out}/manifests.txt", "a"))
 dups = {m: sorted(p) for m, p in modules.items() if len(p) > 1}
+if "swift-designtokens" in by_id:
+    problems.append("swift-designtokens is in the graph; Swift-Styles replaces it")
 problems += [f"module {m} declared by {p}" for m, p in dups.items()]
 with open(f"{out}/resolution.md", "w") as f:
     f.write("| identity | version | revision |\n|---|---|---|\n")
