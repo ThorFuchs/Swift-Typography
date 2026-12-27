@@ -22,7 +22,8 @@ enum StaticOutlineError: Error, Equatable, Sendable {
 /// Local glyph coordinates, physical points, x-right/y-up; no placement or paint.
 /// Empty contours represent a zero-ink glyph, not a missing glyph.
 struct GlyphContour: Equatable, Sendable {
-    static let maximumCommands = 8192
+    /// Room for the largest packed glyph: the emblem of the Afghan flag in Noto Color Emoji has 13,667 points.
+    static let maximumCommands = 32_768
     let commands: [GlyphContourCommand]
     init(_ commands: [GlyphContourCommand]) throws {
         guard commands.count <= Self.maximumCommands else { throw StaticOutlineError.limitExceeded }

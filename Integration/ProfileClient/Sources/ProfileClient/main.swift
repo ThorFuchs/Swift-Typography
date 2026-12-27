@@ -181,6 +181,45 @@ let colour = try emoji.colorGlyphs(glyphs: ids).map { g -> [String: Any] in
     }]
 }
 
+// MARK: Paint operations
+
+func json(_ c: GlyphPaintColor) -> [Any] {
+    switch c.paint {
+    case .foreground: ["foreground", c.alpha]
+    case .color(let v): [[Int(v.red), Int(v.green), Int(v.blue), Int(v.alpha)], c.alpha]
+    }
+}
+func json(_ stops: [GlyphGradientStop]) -> [[Any]] { stops.map { [$0.offset, json($0.color)] } }
+func json(_ node: GlyphPaintNode) -> [Any] {
+    switch node {
+    case .layers(let children): ["layers", children.map { json($0) }]
+    case .fill(.solid(let c)): ["solid", json(c)]
+    case .fill(.linear(let a, let b, let stops, let extend)): ["linear", [a.x, a.y, b.x, b.y], json(stops), "\(extend)"]
+    case .fill(.radial(let a, let r, let b, let s, let stops, let extend)): ["radial", [a.x, a.y, r, b.x, b.y, s], json(stops), "\(extend)"]
+    case .fill(.sweep(let c, let start, let end, let stops, let extend)): ["sweep", [c.x, c.y, start, end], json(stops), "\(extend)"]
+    case .clip(let outline, let child): ["clip", json(outline), json(child)]
+    case .clipBox(let b, let child): ["clipBox", box(b), json(child)]
+    case .transform(let m, let child): ["transform", [m.xx, m.yx, m.xy, m.yy, m.dx, m.dy], json(child)]
+    case .composite(let source, let mode, let backdrop): ["composite", mode.rawValue, json(source), json(backdrop)]
+    }
+}
+var painted: [[String: Any]] = []
+for (id, step) in [("blobmoji-2", 41), ("fluent-flat", 47), ("openmoji-color", 311)] {
+    guard case .runtime(let packed, _) = catalog.lookup(.familyID(FontFamilyID(id))) else { check(false, "\(id) missing"); continue }
+    let face = try faces(id)[0], all = Array(1..<UInt16(clamping: packed.faces[0].glyphCount))
+    // Every glyph of the face is read; a sample is written.
+    var records = 0
+    for start in stride(from: 0, to: all.count, by: 256) {
+        for g in try face.paintings(glyphs: Array(all[start..<min(start + 256, all.count)])) where g.hasColorRecord {
+            records += 1
+            guard records % step == 1 else { continue }
+            painted.append(["sha256": face.face.sha256, "glyph": Int(g.glyphID), "advance": g.advance, "clipBox": box(g.clipBox),
+                            "root": g.root.map { json($0) } ?? NSNull()])
+        }
+    }
+    check(records > 3000, "\(id) paint records: \(records)")
+}
+
 // MARK: Typed refusals
 
 let sans = try resolver.outlineFace(.familyID("source-sans-3"), sha256: family("source-sans-3")[0].sha256)
@@ -205,14 +244,15 @@ for (what, actual, expected) in [
     ("language", refusal { _ = try sans.shape("1", script: .latin, language: "tlh") }, "\(RunShapingError.unsupportedLanguage("tlh"))"),
     ("no colour", refusal { _ = try sans.colorGlyph(for: "a") }, "\(ColorGlyphError.unsupportedFormat(formats: []))"),
     ("COLR v1", refusal { _ = try faces("blobmoji-2")[0].colorGlyph(for: "😀") }, "\(ColorGlyphError.unsupportedFormat(formats: ["COLR v1"]))"),
+    ("bitmap emoji", refusal { _ = try faces("noto-3d-emoji")[0].painting(for: "😀") }, "\(ColorGlyphError.unsupportedFormat(formats: ["sbix"]))"),
     ("unmapped emoji", refusal { _ = try emoji.colorGlyph(for: "\u{4E00}") }, "\(ColorGlyphError.geometry(.unmappedScalar(0x4E00)))"),
 ] {
     check(actual == expected, "\(what): \(actual ?? "accepted"), expected \(expected)")
 }
 
 if CommandLine.arguments.count > 1 {
-    let all: [String: Any] = ["runs": runs, "listings": listings, "located": located, "color": ["sha256": emoji.face.sha256, "glyphs": colour]]
+    let all: [String: Any] = ["runs": runs, "listings": listings, "located": located, "color": ["sha256": emoji.face.sha256, "glyphs": colour], "painted": painted]
     try JSONSerialization.data(withJSONObject: all, options: [.sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
 }
-print("PROFILE CLIENT", failures == 0 ? "PASS" : "FAIL", "\(runs.count) runs, \(listings.count) faces listed, \(located.count) locations, \(colour.count) colour glyphs")
+print("PROFILE CLIENT", failures == 0 ? "PASS" : "FAIL", "\(runs.count) runs, \(listings.count) faces listed, \(located.count) locations, \(colour.count) colour glyphs, \(painted.count) paintings")
 exit(failures == 0 ? 0 : 1)

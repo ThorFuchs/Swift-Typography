@@ -23,7 +23,7 @@ Swift-Fonts ─→ Swift-Typography ─┐
 
 Public glyph geometry (candidate, [CT-T01I](Docs/CT-T01I-Public-Glyph-Geometry.md)): `FaceResolver.outlineFace` resolves an exact face by selector or family ID plus SHA-256, and returns nominal glyph IDs, outlines and ink bounds in font units and shaped runs with UTF-8 clusters. See `Examples/PublicGeometryClient`.
 
-Specimens (candidate, [CT-T01L](Docs/CT-T01L-Specimen-API.md)): on the exact face, `shape(_:script:language:features:)` sets language and OpenType features per run, `layoutFeatures` lists what the face offers, `variationAxes`, `namedInstances` and `at(_:)` open a variable face at any allowed coordinates, and `colorGlyph` returns COLR v0 layers. `Integration/ProfileClient` compares all of it with FontTools and HarfBuzz.
+Specimens (candidate, [CT-T01L](Docs/CT-T01L-Specimen-API.md)): on the exact face, `shape(_:script:language:features:)` sets language and OpenType features per run, `layoutFeatures` lists what the face offers, `variationAxes`, `namedInstances` and `at(_:)` open a variable face at any allowed coordinates, `colorGlyph` returns COLR v0 layers and `painting` the paint operations of COLR v0 and v1. `Integration/ProfileClient` compares all of it with FontTools and HarfBuzz.
 
 Text runs and cache keys ([CT-T01M](Docs/CT-T01M-Text-Run-Identity.md)): reference glyphs, positions and bounds of one run in seven faces, equal on both platforms, and which values identify a face and a run. `Integration/TextRunClient` checks the published tags.
 

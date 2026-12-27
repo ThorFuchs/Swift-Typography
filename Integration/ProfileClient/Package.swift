@@ -10,7 +10,8 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         .package(name: "Swift-Typography", path: "../.."),
-        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", from: "0.3.0"),
+        // Exact: the colour checks name OpenMoji, which later Swift-Fonts versions replace.
+        .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", exact: "0.3.2"),
     ],
     targets: [
         .executableTarget(name: "ProfileClient", dependencies: [
