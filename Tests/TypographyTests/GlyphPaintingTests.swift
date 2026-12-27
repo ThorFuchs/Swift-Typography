@@ -68,7 +68,7 @@ struct GlyphPaintingTests {
     }
 
     @Test func versionZeroGivesTheSameLayersAsColorGlyph() throws {
-        let face = try emoji("openmoji-color"), old = try face.colorGlyph(for: "😀"), new = try face.painting(for: "😀")
+        let face = try ColorLayerFixture.face(), old = try face.colorGlyph(for: "😀"), new = try face.painting(for: "😀")
         #expect(new.advance == old.advance && new.clipBox == nil && new.hasColorRecord)
         #expect(new.root == .layers(old.layers.map { .clip($0.outline, .fill(.solid(GlyphPaintColor(paint: $0.paint, alpha: 1)))) }))
         let space = try face.painting(for: " ")
