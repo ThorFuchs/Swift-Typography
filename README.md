@@ -16,7 +16,7 @@ The [Typography Gallery scaffold](Examples/SwiftTypographyGallery/README.md) is 
 
 ```
 Swift-Fonts ─→ Swift-Typography ─┐
-               Swift-Color ──────┴→ Swift-DesignTokens → Swift-DiagramKit → engines → Swift-Diagrams
+               Swift-Color ──────┴→ Swift-Styles → engines → Swift-Diagrams
 ```
 
 ## Status
