@@ -32,7 +32,7 @@ class Pen(BasePen):
 
 def main(dump, root, report_only=False):
     data = json.loads(Path(dump).read_text())
-    wanted = {e["sha256"] for k in ("runs", "listings", "located") for e in data[k]} | {data["color"]["sha256"]}
+    wanted = {e["sha256"] for k in ("runs", "listings", "located") for e in data[k]} | {data["color"]["sha256"]} | {e["sha256"] for e in data["painted"]}
     files = {}
     for p in Path(root).rglob("*"):
         if p.is_file() and p.suffix.lower() not in (".json", ".swift", ".md", ".txt", ".svg", ".png"):
@@ -132,6 +132,21 @@ def main(dump, root, report_only=False):
         for l, (n, _) in zip(g["layers"], layers): drawn("colour layer", l["outline"], outline(glyphs, n), f"{name} layer {n}")
         same("colour advance", g["advance"], float(font["hmtx"][name][0]), name)
 
+    # Paint operations
+    fonts = {}
+    for e in data["painted"]:
+        if e["sha256"] not in fonts:
+            font = TTFont(files[e["sha256"]])
+            fonts[e["sha256"]] = font, font.getGlyphOrder(), font.getGlyphSet(), Paints(font)
+        font, order, glyphs, paints = fonts[e["sha256"]]
+        name = order[e["glyph"]]
+        label = f"{files[e['sha256']].name} {name}"
+        clipped = []
+        same("paint operations", bare(e["root"], clipped), rounded(paints.glyph(name)), label)
+        same("paint clip boxes", e["clipBox"], paints.box(name), label)
+        same("paint advances", e["advance"], float(font["hmtx"][name][0]), label)
+        for o in clipped: drawn("paint", o, outline(glyphs, order[o["glyph"]]), f"{label} clip {o['glyph']}")
+
     backend = next((r["backend"] for r in data["runs"] if "backend" in r), "?")
     print(f"backend {backend}, reference HarfBuzz {hb.version_string()} and FontTools")
     for kind in checked: print(f"  {'DIFF' if wrong[kind] else 'same'} {kind}: {checked[kind] - wrong[kind]} of {checked[kind]} equal")
@@ -141,6 +156,79 @@ def main(dump, root, report_only=False):
         for item in items[:4]: print("   ", item)
     print("\nREFERENCE", "DIFF" if wrong else "PASS")
     return 0 if report_only or not wrong else 1
+
+
+def rounded(node):
+    """Computed coordinates carry floating-point noise; compare them to 1e-9."""
+    if isinstance(node, (list, tuple)): return [rounded(n) for n in node]
+    return round(node, 9) + 0.0 if isinstance(node, (int, float)) and not isinstance(node, bool) else node
+
+
+def bare(node, clipped):
+    """A dumped tree with glyph IDs in place of outlines; the outlines go to `clipped`."""
+    if node[0] == "clip":
+        clipped.append(node[1])
+        return ["clip", float(node[1]["glyph"]), bare(node[2], clipped)]
+    if node[0] == "layers": return ["layers", [bare(n, clipped) for n in node[1]]]
+    if node[0] in ("transform", "clipBox"): return [node[0], rounded(node[1]), bare(node[2], clipped)]
+    if node[0] == "composite": return ["composite", float(node[1]), bare(node[2], clipped), bare(node[3], clipped)]
+    return rounded(node)
+
+
+class Paints:
+    """FontTools' reading of COLR as the same operations, at the default location."""
+    def __init__(self, font):
+        self.ids, self.palette = font.getReverseGlyphMap(), font["CPAL"].palettes[0]
+        self.zero = font["COLR"].ColorLayers if font["COLR"].version == 0 else {}
+        table = None if font["COLR"].version == 0 else font["COLR"].table
+        self.records = {r.BaseGlyph: r.Paint for r in table.BaseGlyphList.BaseGlyphPaintRecord} if table else {}
+        self.layers = table.LayerList.Paint if table and table.LayerList else []
+        self.clips = table.ClipList.clips if table and table.ClipList else {}
+
+    def box(self, name):
+        b = self.clips.get(name)
+        return b and [b.xMin, b.yMin, b.xMax, b.yMax]
+
+    def color(self, index, alpha):
+        c = self.palette[index] if index != 0xFFFF else None
+        return [[c.red, c.green, c.blue, c.alpha] if c else "foreground", min(max(alpha, 0), 1)]
+
+    def line(self, line):
+        stops = sorted(line.ColorStop, key=lambda s: s.StopOffset)
+        return [[s.StopOffset, self.color(s.PaletteIndex, s.Alpha)] for s in stops], line.Extend.name.lower()
+
+    def glyph(self, name):
+        if name in self.records: return self.node(self.records[name])
+        return ["layers", [["clip", self.ids[l.name], ["solid", self.color(l.colorID, 1)]] for l in self.zero[name]]]
+
+    def node(self, p):
+        kind = p.getFormatName().removeprefix("PaintVar").removeprefix("Paint")
+        if kind == "ColrLayers":
+            return ["layers", [self.node(q) for q in self.layers[p.FirstLayerIndex:p.FirstLayerIndex + p.NumLayers]]]
+        if kind == "Solid": return ["solid", self.color(p.PaletteIndex, p.Alpha)]
+        if kind == "Glyph": return ["clip", self.ids[p.Glyph], self.node(p.Paint)]
+        if kind == "ColrGlyph":
+            inner, box = self.glyph(p.Glyph), self.box(p.Glyph)
+            return ["clipBox", box, inner] if box else inner
+        if kind == "Composite":
+            return ["composite", int(p.CompositeMode), self.node(p.SourcePaint), self.node(p.BackdropPaint)]
+        if kind.endswith("Gradient") and len(p.ColorLine.ColorStop) < 2:
+            stops, _ = self.line(p.ColorLine)
+            return ["solid", stops[0][1]] if stops else ["layers", []]
+        if kind == "LinearGradient":
+            stops, extend = self.line(p.ColorLine)
+            # Drop from p1 the part along p0-p2.
+            ax, ay, bx, by = p.x1 - p.x0, p.y1 - p.y0, p.x2 - p.x0, p.y2 - p.y0
+            if ax * by == ay * bx: return ["layers", []]
+            t = (ax * bx + ay * by) / (bx * bx + by * by)
+            return ["linear", [p.x0, p.y0, p.x1 - t * bx, p.y1 - t * by], stops, extend]
+        if kind == "RadialGradient":
+            stops, extend = self.line(p.ColorLine)
+            return ["radial", [p.x0, p.y0, p.r0, p.x1, p.y1, p.r1], stops, extend]
+        if kind == "SweepGradient":
+            stops, extend = self.line(p.ColorLine)
+            return ["sweep", [p.centerX, p.centerY, p.startAngle, p.endAngle], stops, extend]
+        return ["transform", list(p.getTransform()), self.node(p.Paint)]
 
 
 def subset(font, names):

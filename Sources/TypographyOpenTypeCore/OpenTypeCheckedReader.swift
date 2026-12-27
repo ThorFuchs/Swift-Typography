@@ -59,6 +59,14 @@ struct OpenTypeCheckedReader {
         try otRequire(p >= 0 && count >= 0 && p <= bytes.count && count <= bytes.count - p,
                     "table bounds at \(p), length \(count)")
     }
+    func u8(_ p: Int) throws -> Int {
+        try span(p, 1)
+        return Int(bytes[p])
+    }
+    func u24(_ p: Int) throws -> Int {
+        try span(p, 3)
+        return Int(bytes[p]) << 16 | Int(bytes[p + 1]) << 8 | Int(bytes[p + 2])
+    }
     func u16(_ p: Int) throws -> Int {
         try span(p, 2)
         return Int(bytes[p]) << 8 | Int(bytes[p + 1])

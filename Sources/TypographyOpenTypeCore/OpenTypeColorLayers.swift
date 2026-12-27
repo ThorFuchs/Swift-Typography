@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Thorsten Fuchs
 // Bounded reader for COLR version 0 layers and the first CPAL palette. COLR version 1
-// paint graphs are recognised and refused here; nothing is approximated.
+// paint graphs are read by OpenTypeColorPaints; nothing is approximated.
 
 package struct OpenTypeColorLayers: Sendable {
     package struct Color: Hashable, Sendable {
@@ -16,13 +16,14 @@ package struct OpenTypeColorLayers: Sendable {
     private let colr: OpenTypeCheckedReader
     private let baseCount, baseOffset, layerOffset, layerCount, glyphCount: Int
     /// First palette, sRGB, not premultiplied.
-    private let palette: [Color]
+    let palette: [Color]
 
-    package init(colr bytes: [UInt8], cpal: [UInt8], glyphCount: Int) throws {
+    /// `versionOneRecords` also accepts a version 1 table and reads its version 0 records.
+    package init(colr bytes: [UInt8], cpal: [UInt8], glyphCount: Int, versionOneRecords: Bool = false) throws {
         let r = OpenTypeCheckedReader(bytes: bytes)
         try r.span(0, 14)
         let version = try r.u16(0)
-        guard version == 0 else { throw OpenTypeDecodeFailure.unsupported("COLR version \(version)") }
+        guard version == 0 || version == 1 && versionOneRecords else { throw OpenTypeDecodeFailure.unsupported("COLR version \(version)") }
         baseCount = try r.u16(2); baseOffset = try r.u32(4); layerOffset = try r.u32(8); layerCount = try r.u16(12)
         try r.span(baseOffset, otMultiply(baseCount, 6))
         try r.span(layerOffset, otMultiply(layerCount, 4))

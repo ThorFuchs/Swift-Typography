@@ -18,6 +18,10 @@ extension OutlineFace {
     func colorGlyph(for scalar: Unicode.Scalar) throws(ColorGlyphError) -> ColorGlyph
     func colorGlyph(glyph id: UInt16) throws(ColorGlyphError) -> ColorGlyph
     func colorGlyphs(glyphs ids: [UInt16]) throws(ColorGlyphError) -> [ColorGlyph]
+
+    func painting(for scalar: Unicode.Scalar) throws(ColorGlyphError) -> GlyphPainting
+    func painting(glyph id: UInt16) throws(ColorGlyphError) -> GlyphPainting
+    func paintings(glyphs ids: [UInt16]) throws(ColorGlyphError) -> [GlyphPainting]
 }
 ```
 
@@ -54,10 +58,21 @@ The choice was between a tested switch and a run without GPOS offsets. It is a *
 
 ## Colour layers
 
-- COLR version 0 only: layers bottom first, each with outline, bounds and an sRGB colour with straight alpha from the first palette. Palette index 0xFFFF is `foreground`.
+- `colorGlyph` reads COLR version 0 only: layers bottom first, each with outline, bounds and an sRGB colour with straight alpha from the first palette. Palette index 0xFFFF is `foreground`.
 - A glyph without a colour record is one foreground layer (`hasColorRecord == false`).
 - COLR v1, CBDT, sbix and SVG are `unsupportedFormat` with the formats found. `outline(glyph:)` of a colour face stays refused.
 - Shape a sequence first, then ask for its glyph ID.
+
+## Paint operations
+
+`painting` reads COLR versions 0 and 1 and returns a tree (`GlyphPaintNode`) in font units, y-up. This package paints nothing; a renderer walks the tree.
+
+- Nodes: layers, fill (solid, linear, radial, sweep), clip to an outline or a box, affine transform, and composite with one of the 28 W3C modes. `composite` needs its own transparency layer: draw the backdrop, blend the source onto it, then put the result over what is there.
+- A linear gradient is given by two points with its colour lines at right angles to them; COLR's third point is worked in. A gradient with one stop is returned as a solid fill, one without a direction as nothing.
+- `clipBox` limits the whole glyph. A glyph that another one refers to is expanded in place with its own box.
+- Colours come from the first palette. A variable colour table is read at the default location; at any other `at(_:)` location it is `unsupportedFormat(["COLR v1 variations"])`. No catalogue face has one.
+- A graph deeper than 64 levels, larger than 65,536 nodes or with a cycle is `malformedColorTables`.
+- A face with only CBDT, sbix or SVG artwork is `unsupportedFormat`. Noto 3D Emoji is sbix: pictures, not outlines.
 
 ## Behaviour
 
