@@ -6,7 +6,7 @@ Status: draft engineering candidate, not an admitted public API or release. Stac
 
 | Donor at immutable revision | Inspected locator | Reuse in this ecosystem |
 | --- | --- | --- |
-| [Rhoe-Graphics](https://github.com/ThorFuchs/Rhoe-Graphics/tree/b2240e2ec10d810aa9935a8ae4da8353ab9e0e61) | tools/font-runtime/Sources/RhoeFontRuntime/TextLayout.swift:269–315 | Exact actual-glyph association, detached contours, empty ink guard, explicit axis reversal. Port the idea, not Rhoe's provider, registration, catalog or scene. |
+| Rhoe-Graphics | tools/font-runtime/Sources/RhoeFontRuntime/TextLayout.swift:269–315 | Exact actual-glyph association, detached contours, empty ink guard, explicit axis reversal. Port the idea, not Rhoe's provider, registration, catalog or scene. |
 | same | tools/font-runtime/Sources/RhoeFontRuntime/DetachedOutlines.swift:3–13; TextExport.swift:24–48 | Independent geometry lifetime, M/L/Q/C/Z finite round-trip decimal output. Direct Swift representation instead of SVG parse/reparse. |
 | same | tools/glyph-probe/Sources/GlyphProbe/GlyphProbe.swift:27–107, 124–175; Tests/GlyphProbeTests/GlyphProbeTests.swift | Closure validation, actual shaped occurrence not Character count, geometry separate from paint. Gradient, viewport fitting, stroke and region algebra belong to graphics consumers, not typography. |
 | same | contracts/glyph-probe.md, contracts/text-native-svg.md, contracts/text-runtime.md, contracts/font-runtime.md | Historical bounded semantics/evidence, not a normative API or current cross-platform qualification. Old report directories were not retrievable at this snapshot; do not promote historical claims into new PASS evidence. In particular Q-0162/Q-0163 and provider identity were not cleared by documentation. |
