@@ -220,6 +220,26 @@ func coreTextNameMatches(_ font: CTFont, _ face: VerifiedStaticFace) -> Bool {
     return names.contains(CTFontCopyPostScriptName(font) as String)
 }
 
+/// The descriptors of every font file loaded so far, for the life of the process.
+///
+/// A font at the default location of a variable file doesn't keep that file's data alive. Once the
+/// descriptors are gone, such a font reads freed memory: it takes Helvetica, loses its kerning or
+/// has no widths, also on a single thread, and can crash. Each file is held once.
+private final class LoadedFontFiles: @unchecked Sendable {
+    static let shared = LoadedFontFiles()
+    private let lock = NSLock()
+    private var files: [String: [CTFontDescriptor]] = [:]
+
+    func descriptors(of bytes: Data, key: String) -> [CTFontDescriptor] {
+        lock.withLock {
+            if let known = files[key] { return known }
+            let loaded = (CTFontManagerCreateFontDescriptorsFromData(bytes as CFData) as? [CTFontDescriptor]) ?? []
+            if !loaded.isEmpty { files[key] = loaded }
+            return loaded
+        }
+    }
+}
+
 /// This exact-byte verification is shared by shaping and outline extraction.
 /// The caller uses the returned font synchronously; it is never registered.
 ///
@@ -236,7 +256,7 @@ func verifiedCoreTextFont(_ face: VerifiedStaticFace, size: Double, emptying: Se
         bytes = Data(copy); emptiedPositioning = Data(table)
     }
     // A collection yields one descriptor per face, in collection order; a single font one.
-    let descriptors = (CTFontManagerCreateFontDescriptorsFromData(bytes as CFData) as? [CTFontDescriptor]) ?? []
+    let descriptors = LoadedFontFiles.shared.descriptors(of: bytes, key: ([expected.sha256] + emptying.sorted()).joined(separator: " "))
     guard Int(expected.faceIndex) < descriptors.count else { throw StaticTextError.invalidIdentity }
     let descriptor = descriptors[Int(expected.faceIndex)]
     if expected.faceIndex == 0, bytes.prefix(4) != Data("ttcf".utf8) {

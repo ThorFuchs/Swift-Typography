@@ -12,7 +12,7 @@ extension OutlineFace {
     /// error. Core Text still takes glyphs that the face lacks from the system's fonts when it
     /// lays out a line; `glyphID(for:)` tells whether the face has one.
     ///
-    /// Each call loads and checks the font again. Keep the result where it is needed often.
+    /// The font file stays in memory from the first call on. Each call checks the font again. Keep the result where it is needed often.
     public func coreTextFont(size: Double) throws(GlyphGeometryError) -> CTFont {
         guard size.isFinite, size > 0 else { throw .backendFailure }
         do { return try verifiedCoreTextFont(selected.face, size: size) } catch { throw .backendFailure }

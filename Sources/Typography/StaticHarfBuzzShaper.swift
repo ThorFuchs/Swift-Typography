@@ -28,7 +28,7 @@ extension ShapingRunScript {
 extension StaticTextShaper {
     static func shapeHarfBuzz(_ text: String, face: VerifiedStaticFace, size: Double,
                               script: StaticTextScript, language: ShapingLanguage? = nil,
-                              features: [RequestedFeature] = []) throws -> ([RawPositionedTextGlyph], Double) {
+                              features: [RequestedFeature] = [], anyDirection: Bool = false) throws -> ([RawPositionedTextGlyph], Double) {
         let expected = face.identity
         return try withVerifiedFreeTypeFace(face) { ft, bytes in
             // Cross-check the raw scalar map against the actual FT face.
@@ -81,7 +81,7 @@ extension StaticTextShaper {
                 }
                 if script == .automatic {
                     hb_buffer_guess_segment_properties(buffer)
-                    guard hb_buffer_get_direction(buffer) == HB_DIRECTION_LTR else { throw StaticTextError.unsupportedParameters }
+                    guard anyDirection || hb_buffer_get_direction(buffer) == HB_DIRECTION_LTR else { throw StaticTextError.unsupportedParameters }
                 } else {
                     hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
                     hb_buffer_set_script(buffer, run.script.harfBuzz)

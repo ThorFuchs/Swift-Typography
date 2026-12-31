@@ -31,10 +31,24 @@ func coreTextFontMeasuresLikeThePackage(family: (id: String, weight: Int), size:
     let resolver = try FaceResolver.bundled(), text = "Hamburgefonstiv AV 2026"
     let request = try FaceRequest(.familyID(family.id), weight: family.weight, size: size)
     let font = try resolver.outlineFace(request).coreTextFont(size: size)
-    #expect(CTFontGetSize(font) == size)
+    #expect(Double(CTFontGetSize(font)) == size)
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): font]))
     let measured = try resolver.measure(text, script: .latin, with: request).width
     #expect(abs(CTLineGetTypographicBounds(line, nil, nil, nil) - measured) < size * 0.01)
+}
+
+/// A font that a view keeps stays intact while others are loaded and dropped.
+@Test func aKeptFontSurvivesTheLoadingOfOthers() throws {
+    let resolver = try FaceResolver.bundled()
+    func font(_ family: String) throws -> CTFont { try resolver.outlineFace(FaceRequest(.familyID(family), size: 11)).coreTextFont(size: 11) }
+    func width(_ font: CTFont) -> Double {
+        CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: "Hamburgefonstiv AV 2026", attributes: [.init(kCTFontAttributeName as String): font])), nil, nil, nil)
+    }
+    let kept = try font("inter"), before = width(kept)
+    for _ in 0..<50 {
+        try autoreleasepool { _ = width(try font("cascadia-mono")) }
+        #expect(width(kept) == before)
+    }
 }
 
 @Test func swiftUITakesACatalogueFace() throws {
