@@ -11,10 +11,10 @@ import CoreText
 /// font for the same character. The rest of this package never replaces a font; here the caller asks for it.
 /// A fallback is loaded when a text needs it, because fonts for Chinese and Japanese are large.
 public final class FontStack: Sendable {
-    /// Arabic, Hebrew, then Chinese, Japanese and Korean in Japanese forms, then signs such as `⚭`.
-    /// The first three need the product `FontPackLanguage` of Swift-Fonts, the last one `FontPackSans`.
+    /// Arabic, Hebrew, signs such as `⚭`, then Chinese, Japanese and Korean in Japanese forms. The last one has 20 MB,
+    /// so it is asked last. Libertinus needs the product `FontPackSans` of Swift-Fonts, the others `FontPackLanguage`.
     public static let defaultFallbacks: [FontQuery] = [
-        .familyID("ibm-plex-sans-arabic"), .familyID("ibm-plex-sans-hebrew"), .familyID("adobe-source-han-sans"), .familyID("libertinus-sans"),
+        .familyID("ibm-plex-sans-arabic"), .familyID("ibm-plex-sans-hebrew"), .familyID("libertinus-sans"), .familyID("adobe-source-han-sans"),
     ]
 
     /// A part of a text in one font.
@@ -27,6 +27,7 @@ public final class FontStack: Sendable {
     private let load: [@Sendable () -> OutlineFace?]
     /// Nil for one that isn't loaded yet, `.some(nil)` for one that can't be.
     private let loaded: Mutex<[OutlineFace??]>
+    private let used = Mutex<Set<Int>>([])
 
     fileprivate init(base: OutlineFace, fallbacks: [@Sendable () -> OutlineFace?]) {
         self.base = base
@@ -34,9 +35,9 @@ public final class FontStack: Sendable {
         loaded = Mutex(Array(repeating: .none, count: fallbacks.count))
     }
 
-    /// The font of the request and the fallbacks that texts have needed so far, in the order of the list.
+    /// The font of the request and the fallbacks that have drawn a character so far, in the order of the list.
     /// A renderer such as Swift-VectorKit takes the ``OutlineFace/fontData`` of all of them.
-    public var usedFaces: [OutlineFace] { [base] + loaded.withLock { $0.compactMap { $0 ?? nil } } }
+    public var usedFaces: [OutlineFace] { [base] + used.withLock { $0.sorted() }.compactMap(fallback) }
 
     private func fallback(_ index: Int) -> OutlineFace? {
         loaded.withLock { faces in
@@ -53,7 +54,10 @@ public final class FontStack: Sendable {
             character.unicodeScalars.allSatisfy { $0.properties.isDefaultIgnorableCodePoint || $0.properties.isWhitespace || face.glyphID(for: $0) != nil }
         }
         if has(base) { return (-1, base) }
-        for index in load.indices { if let face = fallback(index), has(face) { return (index, face) } }
+        for index in load.indices { if let face = fallback(index), has(face) {
+            used.withLock { _ = $0.insert(index) }
+            return (index, face)
+        } }
         return (-1, base)
     }
 
