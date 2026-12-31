@@ -26,6 +26,8 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18), .visionOS(.v2)],
     products: [
         .library(name: "Typography", targets: ["Typography"]),
+        // `Font` of a catalogue face for SwiftUI. Empty off Apple platforms.
+        .library(name: "TypographySwiftUI", targets: ["TypographySwiftUI"]),
     ],
     dependencies: [
         .package(url: "https://github.com/ThorFuchs/Swift-Fonts.git", from: "0.3.0"), // per-category runtime packs (projection cbd77a7f…)
@@ -38,8 +40,9 @@ let package = Package(
         .target(name: "TypographyOpenTypeCore"),
         .target(name: "TypographyDigest", dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]),
         .target(name: "Typography", dependencies: typographyDependencies),
+        .target(name: "TypographySwiftUI", dependencies: ["Typography"]),
         .testTarget(name: "TypographyOpenTypeCoreTests", dependencies: ["TypographyOpenTypeCore"]),
-        .testTarget(name: "TypographyTests", dependencies: ["Typography", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts"),
+        .testTarget(name: "TypographyTests", dependencies: ["Typography", "TypographySwiftUI", "TypographyDigest", .product(name: "Fonts", package: "Swift-Fonts"),
                                                             .product(name: "AllFontPacks", package: "Swift-Fonts")]),
     ] + backendTargets,
     swiftLanguageModes: [.v6]
