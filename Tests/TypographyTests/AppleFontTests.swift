@@ -31,7 +31,7 @@ func coreTextFontMeasuresLikeThePackage(family: (id: String, weight: Int), size:
     let resolver = try FaceResolver.bundled(), text = "Hamburgefonstiv AV 2026"
     let request = try FaceRequest(.familyID(family.id), weight: family.weight, size: size)
     let font = try resolver.outlineFace(request).coreTextFont(size: size)
-    #expect(CTFontGetSize(font) == size)
+    #expect(Double(CTFontGetSize(font)) == size)
     let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.init(kCTFontAttributeName as String): font]))
     let measured = try resolver.measure(text, script: .latin, with: request).width
     #expect(abs(CTLineGetTypographicBounds(line, nil, nil, nil) - measured) < size * 0.01)
