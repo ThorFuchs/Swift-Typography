@@ -8,12 +8,12 @@ private func stack(_ family: String = "inter", weight: Int = 500) throws -> Font
 
 @Test func aFallbackServesOnlyWhatTheFontLacks() throws {
     let stack = try stack()
-    #expect(stack.runs(in: "Label 1").map(\.text) == ["Label 1"] && stack.usedFaces.count == 1)
+    #expect(stack.runs(in: "Label 1").map(\.text) == ["Label 1"] && stack.faces(for: ["Label 1"]).count == 1)
     let runs = stack.runs(in: "A 多言語 ⚭ B")
     #expect(runs.map(\.text) == ["A ", "多言語", " ", "⚭", " B"])
     #expect(runs.map(\.face.face.familyID) == ["inter", "adobe-source-han-sans", "inter", "libertinus-sans", "inter"])
     // Not the Arabic and Hebrew fonts, which were only asked.
-    #expect(stack.usedFaces.map(\.face.familyID) == ["inter", "libertinus-sans", "adobe-source-han-sans"])
+    #expect(stack.faces(for: ["多言語", "A ⚭"]).map(\.face.familyID) == ["inter", "libertinus-sans", "adobe-source-han-sans"])
     #expect(stack.runs(in: "عربية").map(\.face.face.familyID) == ["ibm-plex-sans-arabic"])
 }
 

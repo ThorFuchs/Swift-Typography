@@ -27,7 +27,6 @@ public final class FontStack: Sendable {
     private let load: [@Sendable () -> OutlineFace?]
     /// Nil for one that isn't loaded yet, `.some(nil)` for one that can't be.
     private let loaded: Mutex<[OutlineFace??]>
-    private let used = Mutex<Set<Int>>([])
 
     fileprivate init(base: OutlineFace, fallbacks: [@Sendable () -> OutlineFace?]) {
         self.base = base
@@ -35,9 +34,14 @@ public final class FontStack: Sendable {
         loaded = Mutex(Array(repeating: .none, count: fallbacks.count))
     }
 
-    /// The font of the request and the fallbacks that have drawn a character so far, in the order of the list.
+    /// The font of the request and the fallbacks that these texts need, in the order of the list.
     /// A renderer such as Swift-VectorKit takes the ``OutlineFace/fontData`` of all of them.
-    public var usedFaces: [OutlineFace] { [base] + used.withLock { $0.sorted() }.compactMap(fallback) }
+    public func faces(for texts: some Sequence<String>) -> [OutlineFace] {
+        var used = Set<Int>()
+        for character in Set(texts.joined()) { used.insert(face(for: character).index) }
+        used.remove(-1)
+        return [base] + used.sorted().compactMap(fallback)
+    }
 
     private func fallback(_ index: Int) -> OutlineFace? {
         loaded.withLock { faces in
@@ -54,10 +58,7 @@ public final class FontStack: Sendable {
             character.unicodeScalars.allSatisfy { $0.properties.isDefaultIgnorableCodePoint || $0.properties.isWhitespace || face.glyphID(for: $0) != nil }
         }
         if has(base) { return (-1, base) }
-        for index in load.indices { if let face = fallback(index), has(face) {
-            used.withLock { _ = $0.insert(index) }
-            return (index, face)
-        } }
+        for index in load.indices { if let face = fallback(index), has(face) { return (index, face) } }
         return (-1, base)
     }
 
