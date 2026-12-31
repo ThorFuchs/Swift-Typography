@@ -25,6 +25,8 @@ Public glyph geometry (candidate, [CT-T01I](Docs/CT-T01I-Public-Glyph-Geometry.m
 
 Specimens (candidate, [CT-T01L](Docs/CT-T01L-Specimen-API.md)): on the exact face, `shape(_:script:language:features:)` sets language and OpenType features per run, `layoutFeatures` lists what the face offers, `variationAxes`, `namedInstances` and `at(_:)` open a variable face at any allowed coordinates, `colorGlyph` returns COLR v0 layers and `painting` the paint operations of COLR v0 and v1. `Integration/ProfileClient` compares all of it with FontTools and HarfBuzz.
 
+Fonts for the system's text APIs: `OutlineFace.coreTextFont(size:)` gives the exact face as a `CTFont`, and `Font(_:size:)` in the product `TypographySwiftUI` gives it to SwiftUI's `Text`. Both load the face from its bytes, without installing or registering it. `FaceResolver.query(familyNamed:)` finds the family that a style sheet names, and `OutlineFace.fontData` hands the font file to other renderers. An app that ships such a font has to include its licence.
+
 Text runs and cache keys ([CT-T01M](Docs/CT-T01M-Text-Run-Identity.md)): reference glyphs, positions and bounds of one run in seven faces, equal on both platforms, and which values identify a face and a run. `Integration/TextRunClient` checks the published tags.
 
 Caller-supplied faces (candidate, [CT-T01K](Docs/CT-T01K-Supplied-Faces.md)): `OutlineFace(bytes:identity:)` opens font bytes a consumer already holds, verified by SHA-256, face index and optionally the PostScript name, with the same geometry and shaping as a catalogue face. Missing, altered, swapped or malformed bytes fail with a typed `SuppliedFaceError`; nothing is substituted. `Integration/MathClient` qualifies it against Swift Math Engine 1.0.1.
