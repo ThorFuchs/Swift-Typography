@@ -33,7 +33,7 @@ rows = sorted((p["identity"], p["state"].get("version") or "-", p["state"]["revi
 expected = {
     "swift-fonts": "19dc14b93419043665e6b292ee67cfdf7ccf128b",
     "swift-typography": "e7dcc898033df28ce5bb4e1d84f94a5369c78d59",
-    "swift-styles": "1b30e30da8680d3e9ccb47ff17c9a89be18059c5",
+    "swift-style-engine": "6e24d78a02dae3dc9e91a0358f38e83042879fc8",
     "swift-typography-graphics": "45e0b6bb07ad230ca8360bdf53fb41b4b358491a",
 }
 problems = []
@@ -56,8 +56,9 @@ for pkg in os.listdir(f"{scratch}/checkouts"):
     print(f"{pkg}: tools {tools.group(1) if tools else '?'}; platforms {plat.group(1).strip() if plat else '-'}",
           file=open(f"{out}/manifests.txt", "a"))
 dups = {m: sorted(p) for m, p in modules.items() if len(p) > 1}
-if "swift-designtokens" in by_id:
-    problems.append("swift-designtokens is in the graph; Swift-Styles replaces it")
+for former in ("swift-designtokens", "swift-styles"):
+    if former in by_id:
+        problems.append(f"{former} is in the graph; Swift-Style-Engine replaces it")
 problems += [f"module {m} declared by {p}" for m, p in dups.items()]
 with open(f"{out}/resolution.md", "w") as f:
     f.write("| identity | version | revision |\n|---|---|---|\n")

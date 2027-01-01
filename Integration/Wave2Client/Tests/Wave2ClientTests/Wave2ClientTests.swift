@@ -93,10 +93,10 @@ let selectedCatalogCommit = "2631dc216c8e21182fac8f427bc725b940acaa2a"
         }
     }
 
-    /// The engine's design-token theme path runs on Swift-Styles. A theme gives a typography
+    /// The engine's design-token theme path runs on Swift-Style-Engine. A theme gives a typography
     /// request its colours (ThemeReach.documentStyle) and leaves the source, with its face
     /// digest and scalars, untouched.
-    @Test func engineThemesRunOnSwiftStyles() throws {
+    @Test func engineThemesRunOnSwiftStyleEngine() throws {
         let projector = try Projector.bundled()
         let themes = projector.resolver.modifiers["theme"] ?? []
         #expect(themes.count >= 2)
