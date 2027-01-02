@@ -82,12 +82,12 @@ jobs:
           cat Integration/ReleaseClient/results/*/summary.txt
       - name: Build iOS simulator
         run: >-
-          xcodebuild build -scheme Swift-Typography
+          xcodebuild build -scheme Swift-Typography-Package
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
       - name: Build visionOS simulator
         run: >-
-          xcodebuild build -scheme Swift-Typography
+          xcodebuild build -scheme Swift-Typography-Package
           -destination 'generic/platform=visionOS Simulator'
           CODE_SIGNING_ALLOWED=NO
 
